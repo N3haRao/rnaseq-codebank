@@ -2,6 +2,22 @@
 
 Each release is tagged in git (`git tag v0.1.0`). Every run records the commit it used in `provenance.json`.
 
+## v0.8.0
+
+- New **single-cell RNA-seq module** (`scrna/`, R / Seurat 5): from 10x count matrices (folders, gzipped or not, or `.h5`; or one Seurat / SingleCellExperiment `.rds`) to cell types, composition and differential expression per cell type between two groups of samples. Built like the other modules (run folders, logs, provenance, manifest entry, tests).
+  - SC01 checks the inputs (sample table or cell metadata, groups, replicates, covariates, raw integer counts, gene names, mitochondrial genes). SC02 cell QC with per-sample MAD limits, never looser than fixed limits; flags samples (`few_cells`, `high_removal`, `high_mito`) in the main pipeline's `qc_summary.json` format. SC03 doublets with scDblFinder per sample. SC04 LogNormalize (or SCTransform v2), PCA, Harmony across samples (embedding only). SC05 Louvain clusters and UMAP; flags one-sample clusters. SC06 cluster markers (FindAllMarkers, Wilcoxon). SC07 cell types with SingleR against celldex references (read through ExperimentHub; the celldex package is not needed) or a reference file; one label per cluster from the majority of its cells. SC08 cell-type composition with propeller (samples as replicates, covariates in the design). SC09 pseudobulk DE per cell type with the main pipeline's DESeq2. SC10 methods text.
+  - `--based_on <run> --steps 8-10` reuses steps 1-7 of an earlier run to change the composition / DE settings without reclustering. Only the last Seurat object is kept (`keep_objects: final`).
+  - `scrna/install/install_scrna.sh`: R with the module's packages in a conda environment at `$COPILOT_HOME/envs/scrna` (not in the site image). Cell-type references are cached in `$COPILOT_HOME/cache/experimenthub`.
+  - `scrna/tests/run_scrna_tests.R`: synthetic data written as 10x folders with planted low-quality cells, doublets, cell types, a composition change, a shared and a cell-type-specific response and unchanged genes; `--based_on` rerun; `.rds` input with one sample per group (comparisons skipped with a reason); bad inputs. `SCRNA_TEST_KANG=1` adds Kang et al. 2018 (PBMCs, 8 donors, control vs IFN-beta).
+- **`R/deseq.R`** (new): the main pipeline's DESeq2 analysis moved into `deseq2_two_group()`, used by step 04 and by the pseudobulk step. Step 04's results are unchanged: the DE tables and summaries of the airway and pasilla test runs are byte-identical before and after, and the main tests (35) pass.
+- Methods policy: new allowed entries `single_cell_qc`, `single_cell_embedding`, `single_cell_markers`, `single_cell_annotation`, `single_cell_composition`, `single_cell_de`. Not allowed: per-cell tests between groups (MAST, NEBULA, ...; use pseudobulk) and other single-cell toolkits (scanpy, Monocle, CellTypist, scVI, ...). `RunHarmony` is no longer listed under "merging counts across studies": Harmony across the samples of one single-cell study is allowed (the entry still blocks merging studies).
+- `scripts/release.sh` tests the scrna module with its own R (`$COPILOT_HOME/envs/scrna/bin/Rscript`, or `SCRNA_RSCRIPT`) and stops with the install command if it is missing.
+
+### For the copilot (site changes this release needs; the release agent's job)
+
+- None for this release: the module's `site.attach_to` is `none`, so the site does not offer it yet. Its own page (uploading 10x output, choosing the groups and the cell-type reference, showing the UMAPs, cell types, composition and per-cell-type DE) is planned as separate website work.
+- The guardrails policy (`backend/app/guardrails.py`) reads `methods` from the manifest: the new allowed entries and the narrowed Harmony rule arrive with it. Check that the chat no longer flags "Harmony" when it explains a single-cell run, and still flags merging studies.
+
 ## v0.7.2
 
 - **SUPPA2 (SU03): the reference group's PSI was missing.** SUPPA2 does not name the columns of its `.psivec` file after the samples but `<psi file name up to the first dot>_1, _2, ...` (e.g. `Non.targeting.psi` gives `Non_1`, `Non_2`, ...). SU03 matched those columns to sample IDs, so a group's PSI was found only when its samples happened to be named `<group>_1`, `<group>_2`, ...; otherwise `psi_reference` / `psi_test` were empty and `psi_scatter.png` was not made. dPSI and p-values (SUPPA's own) were not affected. SU03 now names the columns by position from the `.psi` headers (reference samples, then test samples) and stops if the counts differ.
