@@ -1,0 +1,89 @@
+# =============================================================================
+# Default parameters for the single-cell RNA-seq module (scrna/)
+# =============================================================================
+# From 10x count matrices (or a Seurat / SingleCellExperiment object) to cell
+# types, cell-type composition and pseudobulk differential expression between
+# two groups of samples. A run's own config only lists what it changes.
+# Order of precedence (later wins): this file < --config < --based_on run < --set.
+# =============================================================================
+
+# ---- Run ---------------------------------------------------------------------
+run_name: scrna
+seed: 42
+organism: auto                # auto (from the gene names: MT- human, mt- mouse) | human | mouse | other
+
+# ---- Inputs (one of input_dir / input_rds) ------------------------------------------
+input_dir: null               # one entry per sample, named by its sample ID: a 10x folder (matrix.mtx(.gz), features.tsv(.gz),
+                              # barcodes.tsv(.gz); also inside filtered_feature_bc_matrix/ or outs/filtered_feature_bc_matrix/)
+                              # or a 10x .h5 file (<sample>.h5, or <sample>/filtered_feature_bc_matrix.h5)
+input_rds: null               # alternative: one .rds with a Seurat object or SingleCellExperiment holding raw counts
+sample_column: sample         # input_rds: the cell-metadata column naming each cell's sample
+metadata_file: null           # sample table, first column = sample IDs; with input_rds it can be left out when the
+                              # condition (and covariate) columns are in the cell metadata
+condition: condition          # sample-table column with the groups
+reference_level: null         # control group
+test_level: null              # group compared with the reference (positive log2FC = higher in test)
+covariates: []                # sample-table columns added to the pseudobulk design, e.g. [donor] for paired samples
+exclude_samples: []
+
+# ---- Cell QC (SC02) ----------------------------------------------------------------
+qc_method: mad                # mad: per-sample limits from each sample's own distribution (median +/- qc_nmads MADs),
+                              #      never looser than the fixed limits below | fixed: the fixed limits only
+qc_nmads: 3
+min_genes: 200                # genes detected per cell, at least
+min_counts: 500               # UMIs per cell, at least
+max_genes: null               # genes per cell, at most (null = only the MAD upper limit)
+max_mito_pct: 20              # % UMIs from mitochondrial genes, at most
+min_cells_per_sample: 200     # a sample with fewer cells after QC is flagged
+max_removed_fraction: 0.4     # a sample losing more than this share of its cells in QC is flagged
+
+# ---- Doublets (SC03) -----------------------------------------------------------------
+doublet_method: scdblfinder   # scdblfinder (per sample) | none
+remove_doublets: true
+
+# ---- Normalisation, integration, clusters (SC04-SC05) ------------------------------------
+normalisation: lognormalize   # lognormalize (counts per 10,000, log1p) | sctransform (v2, needs glmGamPoi)
+n_variable_genes: 2000
+n_pcs: 30
+integration: auto             # auto: Harmony across samples when there is more than one | harmony | none.
+                              # Changes the embedding and clusters only; counts and DE never use it.
+integration_by: sample        # cell-metadata column Harmony aligns (sample, or a batch column of the sample table)
+cluster_resolution: 0.5       # higher = more, smaller clusters
+cluster_algorithm: louvain    # louvain | leiden (needs leidenbase)
+
+# ---- Marker genes (SC06) -----------------------------------------------------------------
+marker_min_pct: 0.1           # expressed in at least this share of the cluster's cells
+marker_min_log2fc: 0.25
+marker_max_cells: 1000        # cells per cluster used for the marker test (sampled; speed)
+n_top_markers: 10             # per cluster, in the tables and the dot plot
+
+# ---- Cell types (SC07) ---------------------------------------------------------------------
+annotation_reference: auto    # auto (human: hpca, mouse: mouse_rnaseq) | hpca | blueprint_encode | monaco_immune | dice |
+                              # immgen | mouse_rnaseq | file | none. Blood / immune cells: monaco_immune (human) or immgen (mouse)
+annotation_reference_file: null   # annotation_reference = file: .rds SummarizedExperiment with logcounts and a label column
+annotation_label: main        # main | fine: the reference's broad or detailed labels
+annotation_label_column: label    # annotation_reference = file: the colData column with the labels
+annotation_min_fraction: 0.5  # a cluster gets the label most of its cells have when at least this share has it,
+                              # else "mixed"
+cell_type_level: cluster      # cluster: every cell takes its cluster's label | cell: each cell keeps its own label
+
+# ---- Composition (SC08) --------------------------------------------------------------------
+composition_fdr_cutoff: 0.05
+
+# ---- Pseudobulk DE (SC09) ------------------------------------------------------------------
+pb_min_cells: 10              # a sample contributes to a cell type with at least this many cells of it
+pb_min_samples: 2             # per group, after pb_min_cells; else the cell type is not tested
+min_count: 10                 # low-count filter: >= min_count reads ...
+min_samples: null             # ... in at least this many samples (null = size of the smaller group)
+lfc_shrinkage: apeglm         # apeglm | ashr | normal | none
+padj_cutoff: 0.05
+log2fc_cutoff: 1              # applied to the shrunken log2FC, as in the main pipeline
+
+# ---- Figures (change how figures look, never the results) --------------------------------------
+plot_palette: okabe_ito       # okabe_ito | set2 | viridis | greys
+up_colour: "#D55E00"
+down_colour: "#0072B2"
+point_size: null              # UMAP points; null = chosen from the number of cells
+
+# ---- Disk ------------------------------------------------------------------------------------
+keep_objects: final           # final: keep only the last Seurat object (SC07/sc.rds) | all: one per step
