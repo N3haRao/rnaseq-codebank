@@ -38,6 +38,7 @@ REPO_ROOT <- local({
   normalizePath(file.path(dirname(if (length(f)) f[1] else "scripts/x"), ".."))
 })
 source(file.path(REPO_ROOT, "R", "utils.R"))
+source(file.path(REPO_ROOT, "R", "deseq.R"))
 suppressPackageStartupMessages({
   library(optparse)
   library(DESeq2)
@@ -69,95 +70,13 @@ meta <- inp$meta
 cond <- params$condition; ref <- params$reference_level; test <- params$test_level
 covs <- params$covariates
 
-# ---- Model data with R-safe names --------------------------------------------
-# DESeq2 needs syntactic column and level names. We convert them here and keep
-# a map so that every output uses the original names.
-safe_name <- function(x) make.names(x)
-col_data <- data.frame(row.names = meta$sample_id)
-level_maps <- list()
-for (v in c(covs, cond)) {
-  sv <- safe_name(v)
-  if (v %in% params$numeric_covariates) {
-    col_data[[sv]] <- as.numeric(scale(as.numeric(meta[[v]])))   # centred and scaled
-  } else {
-    lv <- if (v == cond) levels(condition_factor(meta, params)) else sort(unique(as.character(meta[[v]])))
-    map <- setNames(make.names(lv, unique = TRUE), lv)
-    level_maps[[v]] <- as.list(map)
-    col_data[[sv]] <- factor(unname(map[as.character(meta[[v]])]), levels = unname(map))
-  }
-}
-cond_s <- safe_name(cond)
-ref_s <- level_maps[[cond]][[ref]]; test_s <- level_maps[[cond]][[test]]
-col_data[[cond_s]] <- relevel(col_data[[cond_s]], ref = ref_s)
-design <- as.formula(paste("~", paste(c(safe_name(covs), cond_s), collapse = " + ")))
+# ---- DESeq2 (R/deseq.R, shared with the single-cell module's pseudobulk step) ----
 log_info("Design: ", params$design_formula, "   |   comparison: ", test, " vs ", ref)
-
-# ---- Filter and fit ----------------------------------------------------------
-keep <- low_count_filter(counts, params$min_count, params$min_samples)
-log_info(sprintf("Low-count filter (>= %d reads in >= %d samples): %d of %d genes kept.",
-                 params$min_count, params$min_samples, sum(keep), length(keep)))
-dds <- DESeqDataSetFromMatrix(countData = counts[keep, , drop = FALSE], colData = col_data, design = design)
-dds <- with_logged_warnings(DESeq(dds, quiet = TRUE))
-fit_type <- attr(dispersionFunction(dds), "fitType") %||% "parametric"
+fit <- deseq2_two_group(counts, meta, params)
+dds <- fit$dds; tab <- fit$table; coef_name <- fit$coef_name; level_maps <- fit$level_maps
+shrink_requested <- fit$shrink_requested; shrink_used <- fit$shrink_used; fit_type <- fit$fit_type
 saveRDS(dds, file.path(out_dir, "dds.rds"))
-
-coef_name <- paste(cond_s, test_s, "vs", ref_s, sep = "_")
-if (!coef_name %in% resultsNames(dds)) {
-  fail("Expected coefficient '", coef_name, "' not found among: ", paste(resultsNames(dds), collapse = ", "))
-}
-res <- results(dds, contrast = c(cond_s, test_s, ref_s), alpha = params$padj_cutoff)
-
-# ---- Fold-change shrinkage ---------------------------------------------------
-shrink_requested <- params$lfc_shrinkage %||% "apeglm"
-shrink_used <- shrink_requested
-lfc_shrunk <- res$log2FoldChange
-lfc_se <- res$lfcSE
-if (shrink_requested != "none") {
-  shr <- tryCatch({
-    if (shrink_requested == "apeglm") {
-      if (!requireNamespace("apeglm", quietly = TRUE)) stop("package 'apeglm' is not installed")
-      lfcShrink(dds, coef = coef_name, type = "apeglm", quiet = TRUE)
-    } else if (shrink_requested == "ashr") {
-      if (!requireNamespace("ashr", quietly = TRUE)) stop("package 'ashr' is not installed")
-      lfcShrink(dds, contrast = c(cond_s, test_s, ref_s), type = "ashr", quiet = TRUE)
-    } else if (shrink_requested == "normal") {
-      lfcShrink(dds, contrast = c(cond_s, test_s, ref_s), type = "normal", quiet = TRUE)
-    } else stop("unknown lfc_shrinkage '", shrink_requested, "'")
-  }, error = function(e) e)
-  if (inherits(shr, "error")) {
-    log_warn("Fold-change shrinkage '", shrink_requested, "' failed (", conditionMessage(shr),
-             "). Falling back to 'normal' shrinkage.")
-    shr <- lfcShrink(dds, contrast = c(cond_s, test_s, ref_s), type = "normal", quiet = TRUE)
-    shrink_used <- "normal"
-  }
-  stopifnot(identical(rownames(shr), rownames(res)))
-  lfc_shrunk <- shr$log2FoldChange
-  lfc_se <- shr$lfcSE
-}
-
-# ---- Results table -----------------------------------------------------------
 norm <- counts(dds, normalized = TRUE)
-grp_raw <- as.character(meta[[cond]])
-tab <- data.frame(
-  gene_id = rownames(res),
-  baseMean = res$baseMean,
-  log2FoldChange = lfc_shrunk,
-  lfcSE = lfc_se,
-  log2FoldChange_unshrunken = res$log2FoldChange,
-  stat = res$stat,
-  pvalue = res$pvalue,
-  padj = res$padj,
-  stringsAsFactors = FALSE
-)
-tab[[paste0("mean_normalized_", ref)]] <- rowMeans(norm[, grp_raw == ref, drop = FALSE])
-tab[[paste0("mean_normalized_", test)]] <- rowMeans(norm[, grp_raw == test, drop = FALSE])
-
-sig <- !is.na(tab$padj) & tab$padj < params$padj_cutoff & abs(tab$log2FoldChange) > params$log2fc_cutoff
-tab$significant <- sig
-tab$direction <- ifelse(sig & tab$log2FoldChange > 0, "up",
-                        ifelse(sig & tab$log2FoldChange < 0, "down", "not significant"))
-tab$note <- ifelse(is.na(tab$pvalue), "no p-value: flagged as a count outlier (Cook's distance) by DESeq2",
-                   ifelse(is.na(tab$padj), "no adjusted p-value: mean count too low (removed by independent filtering)", ""))
 
 ann <- annotate_genes(tab$gene_id, params$organism, params$gene_id_type)
 tab <- cbind(tab[, "gene_id", drop = FALSE], ann[, c("gene_symbol", "gene_name", "entrez_id")],
