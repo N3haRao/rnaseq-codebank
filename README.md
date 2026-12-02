@@ -394,6 +394,10 @@ rnaseq-codebank/
 ├── isoforms/                    DEI + DUI from Salmon output (see isoforms/README.md)
 │   ├── scripts/run_isoforms.R   I01 check -> I02 DEI (DESeq2) -> I03 DUI (DEXSeq + stageR) -> I04 methods
 │   ├── R/, config/, tests/
+├── scrna/                       single-cell RNA-seq: QC, doublets, clusters, cell types, composition, pseudobulk DE (see scrna/README.md)
+│   ├── scripts/run_scrna.R      SC01 check -> SC02 QC -> SC03 doublets -> SC04 normalise + Harmony -> SC05 clusters -> SC06 markers
+│   │                            -> SC07 cell types -> SC08 composition -> SC09 pseudobulk DE -> SC10 methods
+│   ├── R/, config/, install/, tests/
 ├── compare/                     cross-study comparison of results (see compare/README.md)
 │   ├── scripts/run_compare.R    C01 match genes -> C02 fold changes + overlaps -> C03 RRHO -> C04 pathways -> C05 methods
 │   ├── R/, config/, tests/
@@ -415,6 +419,7 @@ rnaseq-codebank/
 | [`isoforms/`](isoforms/README.md) | Salmon / kallisto transcript quantification | Ready: differential isoform expression (DEI, DESeq2 per transcript) and usage (DUI, DEXSeq + stageR). `Rscript isoforms/scripts/run_isoforms.R --quant_dir <salmon> --metadata_file samples.csv --gtf_file genes.gtf --condition genotype --reference_level WT --test_level KO`. Tests: `Rscript isoforms/tests/run_isoform_tests.R` |
 | [`suppa/`](suppa/README.md) | Salmon output + GTF (optional: rMATS tables) | Ready: SUPPA2 events, PSI and diffSplice (empirical), agreement with rMATS. `Rscript suppa/scripts/run_suppa.R --quant_dir <salmon> --metadata_file samples.csv --gtf_file genes.gtf --condition genotype --reference_level WT --test_level KO`. Install: `suppa/install/install_suppa.sh`. Tests: `Rscript suppa/tests/run_suppa_tests.R` |
 | [`majiq/`](majiq/README.md) | Sorted, indexed BAMs + GFF3 | Ready: MAJIQ v3 build, psi-coverage, deltapsi, voila tsv / modulize. Academic licence, installed per server: `majiq/install/install_majiq.sh`. `Rscript majiq/scripts/run_majiq.R --bam_dir <star> --metadata_file samples.csv --gff3_file genes.gff3.gz --condition genotype --reference_level WT --test_level KO`. Tests: `Rscript majiq/tests/run_majiq_tests.R` |
+| [`scrna/`](scrna/README.md) | 10x count matrices (folders or .h5) per sample, or a Seurat / SingleCellExperiment .rds | Ready (not on the website yet): cell QC, doublets (scDblFinder), Harmony, clusters, markers, cell types (SingleR), composition (propeller) and pseudobulk DE per cell type with the main pipeline's DESeq2 (`R/deseq.R`). `$COPILOT_HOME/envs/scrna/bin/Rscript scrna/scripts/run_scrna.R --input_dir <10x> --metadata_file samples.csv --condition treatment --reference_level ctrl --test_level stim`. Install: `scrna/install/install_scrna.sh`. Tests: `scrna/tests/run_scrna_tests.R` (synthetic; `SCRNA_TEST_KANG=1` adds Kang 2018) |
 | [`compare/`](compare/README.md) | 2-8 finished runs or published DE tables | Ready: compares studies by their results (fold-change correlation, overlap of significant genes, RRHO, pathways), never by merging counts; human and mouse through orthologs. `Rscript compare/scripts/run_compare.R --studies "ours=runs/<run1>,GSE60450=runs/<run2>"`. Tests: `Rscript compare/tests/run_compare_tests.R` |
 | [`later/`](later/README.md) | FASTQ / BAM files | Kept for the Globus upload integration: fastp QC and trimming, read length, STAR alignment, Salmon, gene counts for this pipeline, rMATS, sashimi plots; `run_upstream.R` runs everything from one config. Tests: `Rscript later/tests/run_later_tests.R` (needs fastp, salmon, STAR, samtools, rMATS) |
 
