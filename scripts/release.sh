@@ -66,6 +66,11 @@ for mod in $MODULES; do
     t=$(ls "$mod"/tests/run_*tests.R 2>/dev/null | head -1)
     if [ -n "$t" ]; then
       if [ "$mod" = later ] && ! command -v STAR >/dev/null; then echo "== $mod tests skipped (STAR, salmon, rMATS not installed here)"; continue; fi
+      if [ "$mod" = scrna ]; then   # its own R (Seurat, scDblFinder, ...): scrna/install/install_scrna.sh
+        SC_R="${SCRNA_RSCRIPT:-${COPILOT_HOME:-$(cd .. && pwd)}/envs/scrna/bin/Rscript}"
+        [ -x "$SC_R" ] || fail "the scrna module changed, but its R is not installed: run scrna/install/install_scrna.sh (or set SCRNA_RSCRIPT)."
+        echo "== $mod tests ($t, with $SC_R)"; "$SC_R" "$t"; continue
+      fi
       echo "== $mod tests ($t)"; "$RSCRIPT" "$t"
     fi
   fi
