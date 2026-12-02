@@ -60,6 +60,22 @@ Gene sets come from MSigDB through the msigdbr package: Hallmark (50 well-define
 
 Enrichment results suggest biology; they do not prove that a pathway is active. Overlapping gene sets (common in GO) often appear together for the same few genes, so check the overlap and leading-edge genes.
 
+## Single-cell RNA-seq (scrna module)
+
+**Cell quality.** Each cell's UMIs, detected genes and share of mitochondrial UMIs are compared with the other cells of the same sample: cells more than 3 median absolute deviations (MADs) below the sample's median for UMIs or genes, above it for genes (possible multiplets) or above it for % mitochondrial (damaged cells) are removed, and fixed limits (500 UMIs, 200 genes, 20% mitochondrial) are never loosened. Per-sample limits follow each sample's own sequencing depth instead of one cut-off for all.
+
+**Doublets.** Two cells captured in one droplet look like a cell expressing both programmes. scDblFinder simulates such doublets from each sample's own cells and scores every cell by its resemblance to them; the expected rate grows with the number of cells loaded (about 1% per 1,000).
+
+**Normalisation and integration.** Counts are scaled to 10,000 per cell and log-transformed for the embedding, clustering and markers. Harmony aligns the samples in PCA space so the same cell type from different samples and groups clusters together; it changes only the embedding, never the counts used for testing.
+
+**Clusters and cell types.** Clusters come from a nearest-neighbour graph of the cells (Louvain). Cell types come from SingleR, which correlates each cell with a reference of purified cell types and keeps a label only when it is clearly better than the next one; a cluster takes the label of most of its cells, or is called "mixed". Labels are only as good as the reference: choose one that contains the tissue's cell types.
+
+**Marker genes** (Wilcoxon test of one cluster against all other cells) describe clusters. They are not a comparison of the groups.
+
+**Composition.** Whether a cell type makes up a different share of the cells between the groups is tested with propeller: the proportions per sample are logit-transformed and compared with a moderated t-test, so samples, not cells, are the replicates.
+
+**Differential expression per cell type (pseudobulk).** Cells from one sample are not independent replicates: they share the sample's biology and handling, and treating them as replicates inflates significance enormously (Squair et al. 2021). For each cell type, the raw counts of its cells are therefore summed per sample, and the samples are compared with exactly the same DESeq2 analysis as the bulk pipeline (same filter, test, shrinkage, thresholds and sign convention). This needs at least 2 samples per group; with paired samples (the same donor in both groups) the donor goes in the design.
+
 ## Reproducibility
 
 Every run records the code-bank git commit, R and package versions, all parameters, input file checksums and timings in `provenance.json`. Rerunning from those parameters with the same code and package versions gives identical results (checked by `tests/run_tests.R`). Exact package versions are pinned with `renv.lock` (see the README).
@@ -72,3 +88,8 @@ Every run records the code-bank git commit, R and package versions, all paramete
 - Korotkevich G, et al. (2021). Fast gene set enrichment analysis. *bioRxiv* 060012.
 - Subramanian A, et al. (2005). Gene set enrichment analysis. *PNAS* 102:15545–15550.
 - Liberzon A, et al. (2015). The MSigDB hallmark gene set collection. *Cell Systems* 1:417–425.
+- Squair JW, et al. (2021). Confronting false discoveries in single-cell differential expression. *Nature Communications* 12:5692.
+- Germain P-L, et al. (2021). Doublet identification in single-cell sequencing data using scDblFinder. *F1000Research* 10:979.
+- Korsunsky I, et al. (2019). Fast, sensitive and accurate integration of single-cell data with Harmony. *Nature Methods* 16:1289–1296.
+- Aran D, et al. (2019). Reference-based analysis of lung single-cell sequencing reveals a transitional profibrotic macrophage. *Nature Immunology* 20:163–172.
+- Phipson B, et al. (2022). propeller: testing for differences in cell type proportions in single cell data. *Bioinformatics* 38:4720–4726.
