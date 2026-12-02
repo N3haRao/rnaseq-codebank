@@ -28,7 +28,7 @@
 # reads, and add its outputs. Keep `version` in step with R/utils.R.
 # =============================================================================
 
-version: 0.7.2
+version: 0.8.0
 language: R (>= 4.3)
 defaults_file: config/default_params.yaml
 runs_folder: runs/
@@ -240,6 +240,12 @@ methods:
     alternative_splicing_majiq: {method: "MAJIQ v3 local splicing variations: build, psi-coverage, deltapsi posterior P(|dPSI| >= threshold); voila tsv / modulize (majiq module, academic licence)", packages: [MAJIQ, voila]}
     read_processing:         {method: "fastp trimming and QC, STAR alignment, Salmon quantification, tximport (later/)", packages: [fastp, STAR, salmon, samtools, tximport]}
     gene_sets:               {method: "MSigDB through msigdbr, or user GMT files", packages: [msigdbr]}
+    single_cell_qc:          {method: "Cell QC on UMIs, genes and % mitochondrial UMIs with per-sample MAD limits; doublets with scDblFinder per sample (scrna module)", packages: [Seurat, scDblFinder]}
+    single_cell_embedding:   {method: "Seurat LogNormalize (or SCTransform v2), vst variable genes, PCA; Harmony across samples of one study (embedding only); SNN Louvain/Leiden clusters; UMAP (scrna module)", packages: [Seurat, harmony]}
+    single_cell_markers:     {method: "Cluster marker genes with Seurat FindAllMarkers (Wilcoxon rank-sum, one cluster vs the rest); describes clusters, never compares the groups (scrna module)", packages: [Seurat, presto]}
+    single_cell_annotation:  {method: "Cell types with SingleR against celldex references (or a reference file); a label per cluster from the majority of its cells (scrna module)", packages: [SingleR, ExperimentHub]}
+    single_cell_composition: {method: "Cell-type proportions between groups with propeller (speckle; moderated t-test on logit proportions, samples as replicates) (scrna module)", packages: [speckle]}
+    single_cell_de:          {method: "Pseudobulk: raw counts summed per sample and cell type, DESeq2 as the main pipeline (R/deseq.R) (scrna module)", packages: [DESeq2, apeglm]}
     cross_study_comparison:  {method: "Results-level comparison of DE results: fold-change correlation, Fisher overlap of significant genes, stratified RRHO, GSEA NES comparison; human-mouse genes through babelgene one-to-one orthologs (compare module)", packages: [babelgene, fgsea]}
   not_allowed:
     - {name: edgeR,          detect: [edgeR, DGEList, calcNormFactors, glmQLFit, glmQLFTest, exactTest, glmLRT], instead: "DESeq2 (the code bank's differential expression)"}
@@ -250,7 +256,9 @@ methods:
     - {name: other enrichment tools, detect: [clusterProfiler, enricher, enrichGO, enrichKEGG, gseGO, gseKEGG, ReactomePA, enrichR, enrichr, gseapy, GSVA, gsva, ssgsea, topGO, goseq, GOstats, gage, decoupler, g:Profiler, gprofiler], instead: "fgsea (GSEA and fora), as in step 06"}
     - {name: other splicing tools, detect: [leafcutter, JunctionSeq, VAST-tools, vast-tools, SplAdder, Whippet, SGSeq, LeafCutterMD], instead: "rMATS (splicing module), SUPPA2 (suppa module) or MAJIQ (majiq module)"}
     - {name: other isoform-usage tools, detect: [DRIMSeq, dmTest, IsoformSwitchAnalyzeR, isoformSwitchTestDEXSeq, BayesDRIMSeq, satuRn, fishpond, swish], instead: "DEXSeq + stageR in the isoform module (isoforms/scripts/run_isoforms.R)"}
-    - {name: merging counts across studies, detect: [RunHarmony, IntegrateData, crossStudyMerge], instead: "compare the studies' results with the compare module (compare/scripts/run_compare.R); never merge raw counts from different studies"}
+    - {name: merging counts across studies, detect: [IntegrateData, crossStudyMerge], instead: "compare the studies' results with the compare module (compare/scripts/run_compare.R); never merge raw counts from different studies. (Harmony across the samples of one single-cell study is allowed: scrna module)"}
+    - {name: per-cell tests between groups, detect: [MAST, NEBULA, "muscat::pbDS", "test.use = \"MAST\""], instead: "pseudobulk DESeq2 per cell type (scrna module, SC09): samples, not cells, are the replicates"}
+    - {name: other single-cell toolkits, detect: [scanpy, Scanpy, scran::findMarkers, Monocle, monocle3, CellTypist, celltypist, scVI, scvi-tools], instead: "the scrna module (Seurat, scDblFinder, harmony, SingleR, speckle, DESeq2)"}
     - {name: other RRHO implementations, detect: [RRHO2, "RRHO::", "RRHO("], instead: "rrho_map() in the compare module (stratified RRHO, BY correction)"}
     - {name: other normalisation, detect: [TPM, RPKM, FPKM, cpm(, rpkm(, quantile normalization, normalize.quantiles], instead: "DESeq2 size factors / VST for analysis; other units only for display, labelled as such"}
 
@@ -903,6 +911,110 @@ modules:
       page: compare
       title: Compare studies
 
+  scrna:
+    description: >
+      Single-cell RNA-seq from 10x count matrices (or a Seurat / SingleCellExperiment object):
+      cell QC with per-sample limits, doublets (scDblFinder), normalisation, Harmony integration
+      across samples, clusters and UMAP, marker genes, cell types from a reference (SingleR,
+      celldex), cell-type composition between two groups (propeller) and differential expression
+      per cell type on pseudobulk counts with the code bank's DESeq2 analysis (R/deseq.R, as the
+      main pipeline). Samples, never cells, are the replicates.
+    entry_point: scrna/scripts/run_scrna.R
+    defaults_file: scrna/config/default_params.yaml
+    tests: scrna/tests/run_scrna_tests.R
+    install: scrna/install/install_scrna.sh
+    command_examples:
+      - Rscript scrna/scripts/run_scrna.R --input_dir <cellranger_outs> --metadata_file samples.csv --condition treatment --reference_level ctrl --test_level stim --set "covariates=[donor]"
+      - Rscript scrna/scripts/run_scrna.R --input_rds sce.rds --sample_column sample --condition stim --reference_level ctrl --test_level stim --set "annotation_reference=monaco_immune"
+      - Rscript scrna/scripts/run_scrna.R --based_on runs/<run_id> --steps 8-10 --set "log2fc_cutoff=0.5"
+    steps:
+      - {id: 1, name: SC01_validate_scrna, critical: true, description: "Read the samples (10x folders / .h5, or one .rds); check the sample table, groups, replicates, covariates, raw counts, gene names, mitochondrial genes"}
+      - {id: 2, name: SC02_cell_qc, critical: true, description: "Remove low-quality cells: UMIs, genes and % mitochondrial, limits per sample (median +/- MADs, never looser than fixed limits); flag samples"}
+      - {id: 3, name: SC03_doublets, critical: true, description: "scDblFinder per sample; remove doublets"}
+      - {id: 4, name: SC04_normalise_integrate, critical: true, description: "LogNormalize (or SCTransform), variable genes, PCA; Harmony across samples (embedding only)"}
+      - {id: 5, name: SC05_clusters, critical: true, description: "SNN graph, Louvain clusters, UMAP; flag one-sample clusters"}
+      - {id: 6, name: SC06_markers, critical: false, description: "Marker genes per cluster (Seurat FindAllMarkers, Wilcoxon, one cluster vs the rest)"}
+      - {id: 7, name: SC07_cell_types, critical: true, description: "Cell types with SingleR against a celldex reference (or a reference file); a label per cluster"}
+      - {id: 8, name: SC08_composition, critical: false, description: "Cell-type proportions per sample; propeller test between the groups (samples as replicates)"}
+      - {id: 9, name: SC09_pseudobulk_de, critical: false, description: "Per cell type: counts summed per sample, DESeq2 (R/deseq.R) test vs reference"}
+      - {id: 10, name: SC10_scrna_report, critical: false, description: Methods paragraph}
+    parameters:
+      run_name:               {type: string, default: scrna, description: Short label for the run folder name}
+      seed:                   {type: integer, default: 42}
+      organism:               {type: enum, values: [auto, human, mouse, other], default: auto}
+      input_dir:              {type: path, default: null, description: "One 10x output per sample (folder or .h5), named by sample ID"}
+      input_rds:              {type: path, default: null, description: Alternative to input_dir; a Seurat object or SingleCellExperiment with raw counts}
+      sample_column:          {type: string, default: sample, description: "input_rds: cell-metadata column with each cell's sample"}
+      metadata_file:          {type: path, default: null, description: "Sample table, first column = sample IDs (optional with input_rds)"}
+      condition:              {type: column, default: condition}
+      reference_level:        {type: string, default: null}
+      test_level:             {type: string, default: null}
+      covariates:             {type: list, default: [], description: "Sample-table columns in the pseudobulk and composition designs, e.g. [donor]"}
+      exclude_samples:        {type: list, default: []}
+      qc_method:              {type: enum, values: [mad, fixed], default: mad}
+      qc_nmads:               {type: number, default: 3}
+      min_genes:              {type: integer, default: 200}
+      min_counts:             {type: integer, default: 500}
+      max_genes:              {type: integer, default: null}
+      max_mito_pct:           {type: number, default: 20}
+      min_cells_per_sample:   {type: integer, default: 200}
+      max_removed_fraction:   {type: number, default: 0.4}
+      doublet_method:         {type: enum, values: [scdblfinder, none], default: scdblfinder}
+      remove_doublets:        {type: bool, default: true}
+      normalisation:          {type: enum, values: [lognormalize, sctransform], default: lognormalize}
+      n_variable_genes:       {type: integer, default: 2000}
+      n_pcs:                  {type: integer, default: 30}
+      integration:            {type: enum, values: [auto, harmony, none], default: auto}
+      integration_by:         {type: column, default: sample}
+      cluster_resolution:     {type: number, default: 0.5}
+      cluster_algorithm:      {type: enum, values: [louvain, leiden], default: louvain}
+      marker_min_pct:         {type: number, default: 0.1}
+      marker_min_log2fc:      {type: number, default: 0.25}
+      marker_max_cells:       {type: integer, default: 1000}
+      n_top_markers:          {type: integer, default: 10}
+      annotation_reference:   {type: enum, values: [auto, hpca, blueprint_encode, monaco_immune, dice, immgen, mouse_rnaseq, file, none], default: auto}
+      annotation_reference_file: {type: path, default: null, description: ".rds SummarizedExperiment with logcounts and a label column"}
+      annotation_label:       {type: enum, values: [main, fine], default: main}
+      annotation_label_column: {type: string, default: label}
+      annotation_min_fraction: {type: number, default: 0.5}
+      cell_type_level:        {type: enum, values: [cluster, cell], default: cluster}
+      composition_fdr_cutoff: {type: number, default: 0.05}
+      pb_min_cells:           {type: integer, default: 10}
+      pb_min_samples:         {type: integer, default: 2}
+      min_count:              {type: integer, default: 10}
+      min_samples:            {type: integer, default: null}
+      lfc_shrinkage:          {type: enum, values: [apeglm, ashr, normal, none], default: apeglm}
+      padj_cutoff:            {type: number, default: 0.05}
+      log2fc_cutoff:          {type: number, default: 1}
+      plot_palette:           {type: enum, values: [okabe_ito, set2, viridis, greys], default: okabe_ito}
+      up_colour:              {type: colour, default: "#D55E00"}
+      down_colour:            {type: colour, default: "#0072B2"}
+      point_size:             {type: number, default: null}
+      keep_objects:           {type: enum, values: [final, all], default: final}
+    outputs:
+      SC01_validate_scrna/validation_report.json: Every check with id, status and message
+      SC01_validate_scrna/cells_per_sample.csv: Cells per sample before QC
+      SC02_cell_qc/qc_per_sample.csv: "Cells before / after QC per sample, removed by each limit, medians"
+      SC02_cell_qc/qc_summary.json: "QC rule, cells kept, sample flags (few_cells, high_removal, high_mito)"
+      SC03_doublets/doublets_per_sample.csv: Doublets per sample
+      SC05_clusters/cells.csv.gz: "Every cell: sample, group, cluster, UMAP coordinates"
+      SC05_clusters/cluster_summary.json: "Clusters, sizes, one-sample cluster flags"
+      SC06_markers/markers_top.csv: Top marker genes per cluster
+      SC07_cell_types/cell_types_per_cluster.csv: "Cell type of each cluster, share of its cells with that label"
+      SC07_cell_types/cell_type_summary.json: "Reference, cells per cell type, mixed clusters"
+      SC08_composition/composition_test.csv: "Per cell type: mean proportion per group, ratio, p, FDR, direction"
+      SC09_pseudobulk_de/pseudobulk_de_all.csv: "Every cell type and gene: log2FoldChange (test vs reference), padj, significant, direction"
+      SC09_pseudobulk_de/pseudobulk_summary.json: "Per cell type: samples, cells, genes tested, up / down, top genes; cell types not tested and why"
+      SC07_cell_types/sc.rds: The final Seurat object (raw counts, normalised data, clusters, UMAP, cell types)
+      SC10_scrna_report/methods.md: Methods text
+    answers:
+      "how many cells, QC, doublets": [run_summary.json, SC02_cell_qc/qc_summary.json, SC03_doublets/doublets_per_sample.csv]
+      "which cell types / clusters": [SC07_cell_types/cell_type_summary.json, SC07_cell_types/cell_types_per_cluster.csv, SC06_markers/markers_top.csv]
+      "do cell-type proportions change": [SC08_composition/composition_summary.json, SC08_composition/composition_test.csv]
+      "which genes change in cell type X": [SC09_pseudobulk_de/pseudobulk_summary.json, SC09_pseudobulk_de/pseudobulk_de_all.csv]
+      "is gene X changed (single-cell)": [SC09_pseudobulk_de/pseudobulk_de_all.csv]
+    site:
+      attach_to: none                # its own page on the site comes with the website work (single-cell is its own data type)
   later:
     description: >
       Not used by the website yet (for when FASTQ/BAM files arrive through the
