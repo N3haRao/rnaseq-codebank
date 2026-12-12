@@ -94,6 +94,13 @@ norm_out <- data.frame(gene_id = rownames(norm),
                        round(norm, 2), check.names = FALSE)
 write_table(norm_out, file.path(out_dir, "normalized_counts.csv"))
 
+# the numbers behind the dispersion plot (v0.9.0): gene-wise estimate, fitted trend, final (shrunken) value
+mc <- mcols(dds)
+disp_tab <- data.frame(gene_id = rownames(dds), baseMean = signif(mc$baseMean, 6), dispersion_gene = signif(mc$dispGeneEst, 5),
+                       dispersion_fit = signif(mc$dispFit, 5), dispersion_final = signif(dispersions(dds), 5),
+                       outlier = if ("dispOutlier" %in% names(mc)) mc$dispOutlier else NA)
+write_table(disp_tab[!is.na(disp_tab$baseMean) & disp_tab$baseMean > 0, ], file.path(out_dir, "dispersions.csv"))
+
 png(file.path(out_dir, "dispersion_plot.png"), width = 7, height = 5.5, units = "in", res = 300)
 plotDispEsts(dds, main = "DESeq2 dispersion estimates")
 dev.off()
