@@ -2,6 +2,27 @@
 
 Each release is tagged in git (`git tag v0.1.0`). Every run records the commit it used in `provenance.json`.
 
+## v0.9.0
+
+The tables behind every figure, so the site can draw them all interactively and add new ones. No result changes: the
+existing outputs are unchanged, every new file is an addition.
+
+- **Main pipeline**
+  - 03: `pca_loadings.csv` (the 30 genes with the largest |loading| on PC1-PC5) and `sample_correlation.csv` (Pearson correlation between samples, VST of all genes).
+  - 04: `dispersions.csv` (per gene: mean, gene-wise, fitted and final dispersion, outlier flag), the numbers behind `dispersion_plot.png`.
+  - 06: `gsea_ranks.csv` (the ranked list GSEA used: symbol and Wald statistic) and `<collection>/gene_sets_significant.json` (the ranked members of every gene set significant in GSEA or over-representation, up to 200), for GSEA running-score plots.
+- **Single-cell module**
+  - SC02: `cells_qc.csv.gz`: every cell before QC with UMIs, genes, % mitochondrial, kept, and why it was removed.
+  - SC04: `pca_variance.csv`: variance explained by every computed component, and which were used.
+  - SC06: `markers_dotplot.csv` (the dot plot's numbers: average expression, scaled, and % of cells expressing, per gene and cluster) and `expression/` (the normalised expression of every gene in every cell, sparse, one column per gene, plain little-endian binary files described by `expression.json`; new setting `export_expression`, default true; about 100-200 MB for 30,000 cells).
+  - SC09: `pseudobulk_pca.csv`: each tested cell type's samples on PC1/PC2 of its pseudobulk profiles (VST, top 500 genes).
+- Tests: the main tests check the new bulk tables (dispersions per tested gene, symmetric correlation with 1 on the diagonal, 30 loadings per component in order, ranked members of the significant sets); the single-cell tests check that `cells_qc` has every cell and matches the QC counts, the dot-plot table, the variance table, that `expression/` returns a gene's values exactly as in the Seurat object, and a pseudobulk PCA row for every sample of every tested cell type.
+
+### For the copilot (site changes this release needs; the release agent's job)
+
+- The site's interactive figures read these files (`backend/app/figspecs.py`): the dispersion plot, the marker dot plot, the per-cell QC plots and the full PCA variance become interactive, and new figures appear (gene counts per sample, sample correlation, PCA loadings, GSEA running score, pathway-gene heatmap, own-genes heatmap; single-cell gene explorer on the UMAP and per cell type, cell-type shares by group, volcano plots per cell type, pseudobulk PCA). Runs made with earlier code bank versions keep their images and say the data is missing for the new figures.
+- `expression/` is read with numpy only (no HDF5), so the site image needs no new package.
+
 ## v0.8.0
 
 - New **single-cell RNA-seq module** (`scrna/`, R / Seurat 5): from 10x count matrices (folders, gzipped or not, or `.h5`; or one Seurat / SingleCellExperiment `.rds`) to cell types, composition and differential expression per cell type between two groups of samples. Built like the other modules (run folders, logs, provenance, manifest entry, tests).
