@@ -28,7 +28,7 @@
 # reads, and add its outputs. Keep `version` in step with R/utils.R.
 # =============================================================================
 
-version: 0.8.0
+version: 0.9.0
 language: R (>= 4.3)
 defaults_file: config/default_params.yaml
 runs_folder: runs/
@@ -145,6 +145,8 @@ steps:
       sample_distance_heatmap.png: Euclidean distances between samples
       pca_coordinates.csv:         PC scores with metadata
       pca_variance.csv:            Percent variance per PC
+      pca_loadings.csv:            "Top 30 genes by |loading| for PC1-PC5 (v0.9.0)"
+      sample_correlation.csv:      "Pearson correlation between samples, VST values of all genes (v0.9.0)"
       outlier_flags.csv:           clusters_with_other_group / far_from_own_group per sample
       exploratory_summary.json:    Variance explained, how much group/covariates explain PC1/PC2, flags
       vst_counts.csv.gz:           VST matrix
@@ -168,6 +170,7 @@ steps:
       normalized_counts.csv:      Size-factor normalised counts
       de_summary.json:            Design, comparison, thresholds, counts, shrinkage used, top genes
       dispersion_plot.png:        DESeq2 dispersion fit
+      dispersions.csv:            "Per gene: baseMean, gene-wise, fitted and final dispersion, outlier (v0.9.0)"
       dds.rds:                    Fitted DESeqDataSet
 
   - id: 5
@@ -210,6 +213,8 @@ steps:
       "<collection>/gsea.csv":     pathway, pvalue, padj, ES, NES, set_size, direction, leading_edge_genes
       "<collection>/*.png":        dot plots (ORA) and NES bar plot (GSEA)
       enrichment_summary.json:     methods, versions, counts and top hits per collection (or status skipped + reason)
+      gsea_ranks.csv:              "The ranked gene list GSEA used: gene symbol, Wald statistic (v0.9.0)"
+      "<collection>/gene_sets_significant.json": "Members (in the ranked list) of every significant gene set, up to 200 (v0.9.0)"
 
   - id: 7
     name: 07_report
@@ -972,6 +977,7 @@ modules:
       marker_min_log2fc:      {type: number, default: 0.25}
       marker_max_cells:       {type: integer, default: 1000}
       n_top_markers:          {type: integer, default: 10}
+      export_expression:      {type: bool, default: true, description: "Save every gene's normalised expression (SC06_markers/expression/) for gene lookups"}
       annotation_reference:   {type: enum, values: [auto, hpca, blueprint_encode, monaco_immune, dice, immgen, mouse_rnaseq, file, none], default: auto}
       annotation_reference_file: {type: path, default: null, description: ".rds SummarizedExperiment with logcounts and a label column"}
       annotation_label:       {type: enum, values: [main, fine], default: main}
@@ -996,14 +1002,19 @@ modules:
       SC01_validate_scrna/cells_per_sample.csv: Cells per sample before QC
       SC02_cell_qc/qc_per_sample.csv: "Cells before / after QC per sample, removed by each limit, medians"
       SC02_cell_qc/qc_summary.json: "QC rule, cells kept, sample flags (few_cells, high_removal, high_mito)"
+      SC02_cell_qc/cells_qc.csv.gz: "Every cell before QC: UMIs, genes, % mito, kept, why removed (v0.9.0)"
+      SC04_normalise_integrate/pca_variance.csv: "Variance explained per component, and which were used (v0.9.0)"
       SC03_doublets/doublets_per_sample.csv: Doublets per sample
       SC05_clusters/cells.csv.gz: "Every cell: sample, group, cluster, UMAP coordinates"
       SC05_clusters/cluster_summary.json: "Clusters, sizes, one-sample cluster flags"
       SC06_markers/markers_top.csv: Top marker genes per cluster
+      SC06_markers/markers_dotplot.csv: "The dot plot's numbers: gene, cluster, average expression (scaled), % of cells expressing (v0.9.0)"
+      SC06_markers/expression/: "Normalised expression of every gene in every cell: sparse, one column per gene, plain binary files (expression.json describes them; export_expression; v0.9.0)"
       SC07_cell_types/cell_types_per_cluster.csv: "Cell type of each cluster, share of its cells with that label"
       SC07_cell_types/cell_type_summary.json: "Reference, cells per cell type, mixed clusters"
       SC08_composition/composition_test.csv: "Per cell type: mean proportion per group, ratio, p, FDR, direction"
       SC09_pseudobulk_de/pseudobulk_de_all.csv: "Every cell type and gene: log2FoldChange (test vs reference), padj, significant, direction"
+      SC09_pseudobulk_de/pseudobulk_pca.csv: "Per cell type: samples on PC1/PC2 of the pseudobulk VST (v0.9.0)"
       SC09_pseudobulk_de/pseudobulk_summary.json: "Per cell type: samples, cells, genes tested, up / down, top genes; cell types not tested and why"
       SC07_cell_types/sc.rds: The final Seurat object (raw counts, normalised data, clusters, UMAP, cell types)
       SC10_scrna_report/methods.md: Methods text
