@@ -109,6 +109,8 @@ rk <- tested[!is.na(tested$stat), c("sym", "stat")]
 rk <- rk[order(-abs(rk$stat)), ]
 rk <- rk[!duplicated(rk$sym), ]
 ranks <- setNames(rk$stat, rk$sym)
+# the ranked list GSEA used (v0.9.0): running-score plots are drawn from it and the gene sets below
+write_table(data.frame(gene = names(ranks), stat = signif(unname(ranks), 6))[order(-ranks), ], file.path(out_dir, "gsea_ranks.csv"))
 log_info(sprintf("Universe: %d genes with symbols; %d up, %d down; %d genes ranked for GSEA.",
                  length(universe), length(up_genes), length(down_genes), length(ranks)))
 
@@ -203,6 +205,13 @@ for (key in names(collections)) {
   if (!is.null(ora_up)) write_table(ora_up, file.path(cdir, "ora_up.csv"))
   if (!is.null(ora_down)) write_table(ora_down, file.path(cdir, "ora_down.csv"))
   write_table(gsea, file.path(cdir, "gsea.csv"))
+  # members (in the ranked list) of the gene sets significant in any test, up to 200 sets (v0.9.0)
+  sig_sets <- unique(c(if (nrow(gsea)) gsea$pathway[gsea$padj < params$enrichment_padj_cutoff] else character(0),
+                       if (!is.null(ora_up) && nrow(ora_up)) ora_up$pathway[ora_up$padj < params$enrichment_padj_cutoff] else character(0),
+                       if (!is.null(ora_down) && nrow(ora_down)) ora_down$pathway[ora_down$padj < params$enrichment_padj_cutoff] else character(0)))
+  sig_sets <- head(sig_sets, 200)
+  write_json_file(lapply(setNames(sig_sets, sig_sets), function(s) intersect(col$sets[[s]], names(ranks))),
+                  file.path(cdir, "gene_sets_significant.json"))
 
   if (!is.null(ora_up)) plot_ora(ora_up, sprintf("%s: genes up in %s", key, params$test_level), file.path(cdir, "ora_up_dotplot.png"))
   if (!is.null(ora_down)) plot_ora(ora_down, sprintf("%s: genes down in %s", key, params$test_level), file.path(cdir, "ora_down_dotplot.png"))
