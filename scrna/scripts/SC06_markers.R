@@ -52,6 +52,32 @@ genes <- unique(unlist(lapply(split(top$gene, top$cluster), function(g) head(g, 
 p <- DotPlot(obj, features = genes, group.by = "cluster") + RotatedAxis() + theme(axis.text.x = element_text(size = 7)) +
   labs(x = NULL, y = "cluster", title = "Top 3 marker genes per cluster")
 save_plot(p, file.path(out_dir, "markers_dotplot.png"), width = max(7, 0.22 * length(genes) + 3), height = max(4, 0.3 * nlevels(obj$cluster) + 2))
+# the numbers behind the dot plot (v0.9.0): average expression (scaled across clusters) and % of cells expressing
+dd <- p$data
+write_table(data.frame(gene = as.character(dd$features.plot), cluster = as.character(dd$id), avg_exp = signif(dd$avg.exp, 4),
+                       avg_exp_scaled = signif(dd$avg.exp.scaled, 4), pct_exp = round(dd$pct.exp, 2)),
+            file.path(out_dir, "markers_dotplot.csv"))
+
+# normalised expression of every gene in every cell, for gene lookups on the site (v0.9.0). Plain little-endian
+# binary files, readable without HDF5, one compressed sparse column per gene (CSC):
+#   genes.txt, cells.txt; indptr.bin (int32, genes + 1); indices.bin (int32, 0-based cell); data.bin (float32).
+# The cells of gene g are indices[indptr[g]:indptr[g+1]], with values data[indptr[g]:indptr[g+1]].
+if (isTRUE(params$export_expression %||% TRUE)) {
+  m <- SeuratObject::LayerData(obj, assay = DefaultAssay(obj), layer = "data")
+  m <- methods::as(Matrix::t(m), "CsparseMatrix")          # cells x genes: one compressed column per gene
+  if (length(m@x) >= 2^31 - 1) fail("Too many non-zero values for the expression export; set export_expression: false.")
+  ed <- file.path(out_dir, "expression"); unlink(ed, recursive = TRUE); dir.create(ed)
+  writeLines(colnames(m), file.path(ed, "genes.txt")); writeLines(rownames(m), file.path(ed, "cells.txt"))
+  wb <- function(x, f) { con <- file(file.path(ed, f), "wb"); writeBin(x, con, size = 4, endian = "little"); close(con) }
+  wb(as.integer(m@p), "indptr.bin"); wb(as.integer(m@i), "indices.bin"); wb(as.numeric(m@x), "data.bin")
+  write_json_file(list(format = "CSC by gene, little-endian: indptr.bin int32 (genes + 1), indices.bin int32 (0-based cell), data.bin float32",
+                       n_genes = ncol(m), n_cells = nrow(m), n_values = length(m@x),
+                       values = if (DefaultAssay(obj) == "SCT") "SCTransform corrected log counts" else "log-normalised counts (LogNormalize, scale 10,000)"),
+                  file.path(ed, "expression.json"))
+  log_info(sprintf("Saved expression/: %d genes x %d cells, %.0f MB.", ncol(m), nrow(m),
+                   sum(file.size(list.files(ed, full.names = TRUE))) / 1e6))
+}
+
 write_step_provenance(run_dir, STEP, started, params_used = params[c("marker_min_pct", "marker_min_log2fc", "marker_max_cells", "n_top_markers", "seed")],
                       packages = c("Seurat", "presto"), outputs = list.files(out_dir))
 log_info(sprintf("Step SC06 done: %d marker genes (%d top).", nrow(mk), nrow(top)))
