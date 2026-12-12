@@ -56,6 +56,7 @@ marker_min_pct: 0.1           # expressed in at least this share of the cluster'
 marker_min_log2fc: 0.25
 marker_max_cells: 1000        # cells per cluster used for the marker test (sampled; speed)
 n_top_markers: 10             # per cluster, in the tables and the dot plot
+export_expression: true       # save every gene's normalised expression (SC06_markers/expression/) for gene lookups on the site
 
 # ---- Cell types (SC07) ---------------------------------------------------------------------
 annotation_reference: auto    # auto (human: hpca, mouse: mouse_rnaseq) | hpca | blueprint_encode | monaco_immune | dice |
