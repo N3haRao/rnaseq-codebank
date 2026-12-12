@@ -160,6 +160,37 @@ for (f in c("SC02_cell_qc/qc_violins.png", "SC05_clusters/umap_clusters.png", "S
             "SC08_composition/composition.png", "SC09_pseudobulk_de/de_genes_per_cell_type.png", "SC10_scrna_report/methods.md"))
   record(paste("output", f), file.exists(file.path(a$run_dir, f)))
 mk_top <- rcsv(a, "SC06_markers", "markers_top.csv")
+# v0.9.0: the tables behind the interactive figures
+cq <- read.csv(gzfile(file.path(a$run_dir, "SC02_cell_qc", "cells_qc.csv.gz")), stringsAsFactors = FALSE)
+qps <- rcsv(a, "SC02_cell_qc", "qc_per_sample.csv")
+record("cells_qc: every cell, kept = cells after QC, a reason for each removed cell",
+       nrow(cq) == sum(qps$cells_before) && sum(cq$kept) == sum(qps$cells_after) && all(nzchar(cq$removed_for[!cq$kept])),
+       sprintf("%d rows, %d kept", nrow(cq), sum(cq$kept)))
+record("cells_qc: the planted low-quality cells are removed there",
+       mean(!cq$kept[cq$cell %in% truth$cell[truth$type == "bad"]]) >= 0.9)
+dp <- rcsv(a, "SC06_markers", "markers_dotplot.csv")
+record("markers_dotplot.csv: every top-3 marker in every cluster",
+       all(unique(dp$gene) %in% mk_top$gene) && nrow(dp) == length(unique(dp$gene)) * length(unique(dp$cluster)), sprintf("%d rows", nrow(dp)))
+ev <- rcsv(a, "SC04_normalise_integrate", "pca_variance.csv")
+record("pca_variance.csv: components, the used ones first", nrow(ev) >= 10 && any(ev$used) && all(diff(which(ev$used)) == 1))
+ed <- file.path(a$run_dir, "SC06_markers", "expression")
+g <- readLines(file.path(ed, "genes.txt")); cl <- readLines(file.path(ed, "cells.txt"))
+rb <- function(f, what, n) { con <- file(file.path(ed, f), "rb"); on.exit(close(con)); readBin(con, what, n = n, size = 4, endian = "little") }
+ip <- rb("indptr.bin", "integer", length(g) + 1)
+gi <- match(mk_top$gene[1], g)
+idx <- rb("indices.bin", "integer", ip[length(ip)])[(ip[gi] + 1):ip[gi + 1]] + 1
+val <- rb("data.bin", "numeric", ip[length(ip)])[(ip[gi] + 1):ip[gi + 1]]
+obj_final <- readRDS(file.path(a$run_dir, "SC07_cell_types", "sc.rds"))
+ref_val <- as.numeric(SeuratObject::LayerData(obj_final, layer = "data")[mk_top$gene[1], cl[idx]])
+record("expression/: a gene's values equal the Seurat object's normalised data",
+       length(cl) == ncol(obj_final) && length(ip) == length(g) + 1 && isTRUE(all.equal(ref_val, as.numeric(val), tolerance = 1e-5)),
+       sprintf("%d genes x %d cells; %s", length(g), length(cl), mk_top$gene[1]))
+pbp <- rcsv(a, "SC09_pseudobulk_de", "pseudobulk_pca.csv")
+pbsum <- read_json_file(file.path(a$run_dir, "SC09_pseudobulk_de", "pseudobulk_summary.json"))$cell_types
+n_samp <- vapply(pbsum, function(x) sum(unlist(x$samples)), numeric(1))
+record("pseudobulk_pca.csv: every tested cell type, every sample it used",
+       setequal(unique(pbp$cell_type), names(pbsum)) && all(as.numeric(table(pbp$cell_type)[names(n_samp)]) == n_samp),
+       paste(names(table(pbp$cell_type)), table(pbp$cell_type), collapse = ", "))
 record("marker genes of each cluster are its planted markers", mean(grepl("MARK", mk_top$gene)) > 0.9, sprintf("%.0f%% MARK genes", 100 * mean(grepl("MARK", mk_top$gene))))
 
 # ---- B. Rerun from step 8 ----------------------------------------------------------------------------
