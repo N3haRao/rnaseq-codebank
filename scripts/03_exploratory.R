@@ -104,6 +104,16 @@ write_table(data.frame(PC = paste0("PC", seq_along(var_pct)),
                        percent_variance = round(var_pct, 2),
                        cumulative_percent = round(cumsum(var_pct), 2)),
             file.path(out_dir, "pca_variance.csv"))
+# the genes that drive each component: the top 30 by |loading| for PC1-PC5 (v0.9.0)
+n_load <- min(5, ncol(pca$rotation))
+loadings <- do.call(rbind, lapply(seq_len(n_load), function(i) {
+  l <- pca$rotation[, i]; o <- order(-abs(l))[seq_len(min(30, length(l)))]
+  data.frame(PC = paste0("PC", i), rank = seq_along(o), gene_id = names(l)[o], loading = signif(l[o], 5))
+}))
+write_table(loadings, file.path(out_dir, "pca_loadings.csv"))
+# Pearson correlation between samples on the VST values of all genes (v0.9.0)
+cm <- round(cor(mat, method = "pearson"), 4)
+write_table(data.frame(sample_id = rownames(cm), cm, check.names = FALSE), file.path(out_dir, "sample_correlation.csv"))
 
 axis_lab <- function(i) sprintf("PC%d (%.1f%% of variance)", i, var_pct[i])
 label_layer <- if (requireNamespace("ggrepel", quietly = TRUE)) {
