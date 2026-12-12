@@ -46,6 +46,8 @@ if (n_pcs > npc_fit) { log_warn(sprintf("n_pcs %d is more than the %d components
 obj <- RunPCA(obj, npcs = npc_fit, verbose = FALSE, seed.use = params$seed)
 sdev <- obj[["pca"]]@stdev
 var_expl <- round(100 * sdev^2 / sum(sdev^2), 2)
+write_table(data.frame(PC = paste0("PC", seq_along(var_expl)), percent_variance = var_expl, used = seq_along(var_expl) <= n_pcs),
+            file.path(out_dir, "pca_variance.csv"))
 
 by <- params$integration_by %||% "sample"
 n_batches <- if (by %in% names(obj[[]])) length(unique(obj[[by, drop = TRUE]])) else 0
