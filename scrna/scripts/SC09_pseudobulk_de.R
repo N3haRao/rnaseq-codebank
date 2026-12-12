@@ -60,6 +60,7 @@ gid <- data.table::fread(file.path(run_dir, "SC01_validate_scrna", "gene_ids.csv
 samp_all <- unique(md[use, c("sample", cond, covs), drop = FALSE]); rownames(samp_all) <- samp_all$sample
 
 all_tabs <- list()
+pb_pca <- list()
 for (ct in names(sort(table(md$cell_type[use]), decreasing = TRUE))) {
   cells <- use & md$cell_type == ct
   n_per <- table(md$sample[cells])
@@ -96,6 +97,16 @@ for (ct in names(sort(table(md$cell_type[use]), decreasing = TRUE))) {
   write_table(tab, file.path(d, "de_results_all.csv"))
   write_table(tab[tab$significant, ], file.path(d, "de_results_significant.csv"))
   data.table::fwrite(data.frame(gene = rownames(pb), pb, check.names = FALSE), file.path(d, "pseudobulk_counts.csv.gz"))
+  # samples on a PCA of this cell type's pseudobulk profiles (VST, top 500 variable genes) (v0.9.0)
+  pc <- tryCatch({
+    v <- SummarizedExperiment::assay(DESeq2::varianceStabilizingTransformation(fit$dds, blind = TRUE))
+    v <- v[order(-apply(v, 1, var))[seq_len(min(500, nrow(v)))], , drop = FALSE]
+    pr <- prcomp(t(v)); ve <- round(100 * pr$sdev^2 / sum(pr$sdev^2), 1)
+    data.frame(cell_type = ct, sample_id = colnames(v), group = meta[[cond]][match(colnames(v), meta$sample_id)],
+               PC1 = round(pr$x[, 1], 4), PC2 = if (ncol(pr$x) > 1) round(pr$x[, 2], 4) else 0,
+               pct_PC1 = ve[1], pct_PC2 = if (length(ve) > 1) ve[2] else 0)
+  }, error = function(e) { log_warn(ct, ": pseudobulk PCA not drawn: ", conditionMessage(e)); NULL })
+  if (!is.null(pc)) pb_pca[[ct]] <- pc
   up <- tab[tab$direction == "up", ]; dn <- tab[tab$direction == "down", ]
   summary$cell_types[[ct]] <- list(folder = safe_file_name(ct), n_cells = sum(cells & md$sample %in% keep_s),
                                    samples = setNames(list(n_r, n_t), c(ref, test)), covariates_used = use_covs,
@@ -109,6 +120,7 @@ if (!summary$tested) summary$reason <- "No cell type had enough samples with eno
 allt <- if (length(all_tabs)) do.call(rbind, all_tabs) else data.frame()
 if (nrow(allt)) {
   write_table(allt, file.path(out_dir, "pseudobulk_de_all.csv"))
+  if (length(pb_pca)) write_table(do.call(rbind, pb_pca), file.path(out_dir, "pseudobulk_pca.csv"))
   write_table(allt[allt$significant, ], file.path(out_dir, "pseudobulk_de_significant.csv"))
   cnt <- do.call(rbind, lapply(names(summary$cell_types), function(ct) data.frame(cell_type = ct, direction = c("up", "down"),
                                                                                    n = c(summary$cell_types[[ct]]$n_up, -summary$cell_types[[ct]]$n_down))))
