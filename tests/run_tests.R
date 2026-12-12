@@ -86,11 +86,30 @@ expected <- c("01_validate_inputs/validation_report.json", "01_validate_inputs/r
               "provenance.json", "run_summary.json")
 missing <- expected[!file.exists(file.path(rd, expected))]
 record("expected output files exist", !length(missing), paste(missing, collapse = ", "))
+# v0.9.0: the tables behind the interactive figures
+dsp <- read.csv(file.path(rd, "04_differential_expression", "dispersions.csv"))
+detab <- read.csv(file.path(rd, "04_differential_expression", "de_results_all.csv"))
+record("dispersions.csv: one row per tested gene, final dispersion between gene-wise and fit or an outlier",
+       nrow(dsp) == sum(detab$baseMean > 0, na.rm = TRUE) && all(dsp$dispersion_final > 0, na.rm = TRUE), sprintf("%d genes", nrow(dsp)))
+cm <- read.csv(file.path(rd, "03_exploratory", "sample_correlation.csv"), row.names = 1, check.names = FALSE)
+record("sample_correlation.csv: square, symmetric, 1 on the diagonal",
+       nrow(cm) == ncol(cm) && isTRUE(all.equal(as.matrix(cm), t(as.matrix(cm)), check.attributes = FALSE)) && all(abs(diag(as.matrix(cm)) - 1) < 1e-6))
+ld <- read.csv(file.path(rd, "03_exploratory", "pca_loadings.csv"))
+record("pca_loadings.csv: 30 genes for each of PC1-PC5, strongest first",
+       all(table(ld$PC) == 30) && length(unique(ld$PC)) == 5 && all(tapply(abs(ld$loading), ld$PC, function(x) !is.unsorted(rev(x)))))
 summ <- read_json_file(file.path(rd, "run_summary.json"))
 if (!skip_enrichment) {
   en <- read_json_file(file.path(rd, "06_enrichment", "enrichment_summary.json"))
   record("enrichment ran (needs internet on first use)", identical(en$status, "done"),
          if (!identical(en$status, "done")) "see logs/06_enrichment.log" else "")
+  if (identical(en$status, "done")) {
+    rk <- read.csv(file.path(rd, "06_enrichment", "gsea_ranks.csv"))
+    sets <- unlist(lapply(list.files(file.path(rd, "06_enrichment"), "gene_sets_significant.json", recursive = TRUE, full.names = TRUE),
+                          function(f) unlist(jsonlite::fromJSON(f))))
+    record("gsea_ranks.csv sorted by the statistic; significant gene sets' members are ranked genes",
+           !is.unsorted(rev(rk$stat)) && !anyDuplicated(rk$gene) && length(sets) > 0 && all(sets %in% rk$gene),
+           sprintf("%d ranked genes, %d set members", nrow(rk), length(sets)))
+  }
 }
 if (rmarkdown::pandoc_available()) record("HTML report written", file.exists(file.path(rd, "07_report/report.html")))
 
