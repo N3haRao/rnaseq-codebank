@@ -63,6 +63,12 @@ fail_high <- md$nFeature_RNA > t_cell$max_genes
 fail_mito <- md$percent_mt > t_cell$max_mito_pct
 keep <- !(fail_counts | fail_genes | fail_high | fail_mito)
 obj$qc_pass <- keep
+# every cell's QC numbers and why it was removed, for the interactive QC plots (v0.9.0)
+why <- ifelse(keep, "", trimws(paste(ifelse(fail_counts, "few UMIs", ""), ifelse(fail_genes, "few genes", ""),
+                                     ifelse(fail_high, "many genes", ""), ifelse(fail_mito, "high mito", ""))))
+data.table::fwrite(data.frame(cell = colnames(obj), sample = md$sample, n_counts = md$nCount_RNA, n_genes = md$nFeature_RNA,
+                              percent_mt = round(md$percent_mt, 3), kept = keep, removed_for = gsub("  +", "; ", why)),
+                   file.path(out_dir, "cells_qc.csv.gz"))
 
 per <- do.call(rbind, lapply(split(seq_len(nrow(md)), md$sample), function(i) {
   d <- md[i, ]
