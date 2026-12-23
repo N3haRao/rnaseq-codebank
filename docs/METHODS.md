@@ -76,11 +76,30 @@ Enrichment results suggest biology; they do not prove that a pathway is active. 
 
 **Differential expression per cell type (pseudobulk).** Cells from one sample are not independent replicates: they share the sample's biology and handling, and treating them as replicates inflates significance enormously (Squair et al. 2021). For each cell type, the raw counts of its cells are therefore summed per sample, and the samples are compared with exactly the same DESeq2 analysis as the bulk pipeline (same filter, test, shrinkage, thresholds and sign convention). This needs at least 2 samples per group; with paired samples (the same donor in both groups) the donor goes in the design.
 
+## Rare-disease outliers (rare module)
+
+**Why a cohort, not a control group.** A patient is one sample, so there is no group to compare. Instead, each gene, intron and allele of the patient is compared with what is normal for it, learned from a reference cohort of other people's RNA of the same tissue and protocol (other patients with different diseases serve well, as each has a different cause). Outlier methods need about 30 samples at least, and work best with 50 or more.
+
+**Expression outliers (OUTRIDER).** Hidden effects (batch, sex, age, cell composition) make genes co-vary across samples. OUTRIDER learns them with a denoising autoencoder and predicts each gene's count in each sample; the observed count is then tested against a negative binomial around that prediction. P values are adjusted within each sample (BH), because the question is "which genes are unusual in this person". Genes are tested only if expressed (FPKM above 1 in at least 5% of samples: a filter, not a normalisation). Reported: z score, fold change, FDR (Brechtmann et al. 2018).
+
+**Splicing outliers (FRASER 2).** For every intron, the Intron Jaccard Index is the reads that splice that intron over all reads at its donor and acceptor sites, so exon skipping, new splice sites and intron retention all lower or raise it. As in OUTRIDER, an autoencoder learns what is normal for each sample and a beta-binomial test finds introns far from it; p values are combined per gene and adjusted within each sample. An outlier also needs a change of at least 0.1 and at least 5 supporting reads, so tiny changes in deep genes are not reported (Mertes et al. 2021; Scheller et al. 2023).
+
+**Mono-allelic expression.** At a heterozygous SNV, half the reads should carry each allele. Read counts vary more than a binomial would allow, so the test is beta-binomial with over-dispersion estimated from all sites in the cohort. A site is mono-allelic when one allele carries at least 80% of reads at FDR < 0.05. Genes that are mono-allelic in many people (imprinted genes, random X-inactivation in females) are marked and not counted as evidence.
+
+**From signals to candidates.** For each patient, genes are ranked by the number of independent RNA signals (expression, splicing, allele), then genes on the phenotype panel, then genes with a rare variant in or near them in the patient's genome (population allele frequency at most 1%), then by the strongest p value. A signal shared by unaffected family members or many cohort samples is shown, as it is less likely to cause the disease. The list is for review: confirm a candidate with an independent method before acting on it.
+
 ## Reproducibility
 
 Every run records the code-bank git commit, R and package versions, all parameters, input file checksums and timings in `provenance.json`. Rerunning from those parameters with the same code and package versions gives identical results (checked by `tests/run_tests.R`). Exact package versions are pinned with `renv.lock` (see the README).
 
 ## References
+
+- Brechtmann F, et al. OUTRIDER: a statistical method for detecting aberrantly expressed genes in RNA sequencing data. Am J Hum Genet 2018.
+- Mertes C, et al. Detection of aberrant splicing events in RNA-seq data using FRASER. Nat Commun 2021.
+- Scheller IF, et al. Improved detection of aberrant splicing with FRASER 2.0 and the intron Jaccard index. Am J Hum Genet 2023.
+- Kremer LS, et al. Genetic diagnosis of Mendelian disorders via RNA sequencing. Nat Commun 2017.
+- Yépez VA, et al. Detection of aberrant gene expression events in RNA sequencing data (DROP). Nat Protoc 2021.
+
 
 - Love MI, Huber W, Anders S (2014). Moderated estimation of fold change and dispersion for RNA-seq data with DESeq2. *Genome Biology* 15:550.
 - Zhu A, Ibrahim JG, Love MI (2019). Heavy-tailed prior distributions for sequence count data. *Bioinformatics* 35:2084–2092.
