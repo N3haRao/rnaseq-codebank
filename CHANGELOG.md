@@ -2,6 +2,33 @@
 
 Each release is tagged in git (`git tag v0.1.0`). Every run records the commit it used in `provenance.json`.
 
+## v0.10.0
+
+- New **rare-disease module** (`rare/`), Tier 1 of the lab's rare-disease RNA plan: for each patient (proband), what is
+  abnormal compared with a reference cohort of the same tissue and protocol. Built like the other modules (run
+  folders, logs, provenance, manifest entry, tests).
+  - R01 checks the sample sheet (roles proband / affected / parent / sibling / control, families, sex), counts (raw
+    integers), GTF, junction counts or BAM files, allele counts and VCFs, and the cohort size (at least 30 samples per
+    outlier analysis, 50 recommended); decides which analyses can run.
+  - R02 QC and identity: library sizes, sex from the RNA (XIST against Y genes) against the sheet, cohort PCA with
+    probands marked, DNA-RNA identity from heterozygous SNVs.
+  - R03 expression outliers with OUTRIDER (autoencoder, negative binomial, sample-wise FDR).
+  - R04 splicing outliers with FRASER 2 (Intron Jaccard Index) from FRASER/DROP count tables, junction counts only, or
+    BAM files.
+  - R05 mono-allelic expression at heterozygous SNVs (beta-binomial with cohort over-dispersion, allele ratio >= 0.8);
+    genes mono-allelic in many cohort samples are marked and not counted.
+  - R06 one ranked candidate list per proband: RNA signals, phenotype panel, rare variants (gnomAD AF <= 1%) within
+    100 kb from the VCF, and whether family members or the cohort share the signal.
+  - R07 report per proband and methods text.
+  - Tests on the packages' real example data (Kremer 2017 cohort with planted outliers; FRASER's TIMMDC1 / MCOLN1
+    patients) plus synthetic allele counts and a VCF: 15 checks.
+  - Install per server: `rare/install/install_rare.sh` (R, OUTRIDER, FRASER; open source).
+- Methods policy: OUTRIDER, FRASER 2 and the allelic test added as allowed methods (rare module).
+
+### For the copilot
+
+- Not on the website yet (`site.attach_to: none`): the rare-disease workspace and agent come next.
+
 ## v0.9.0
 
 The tables behind every figure, so the site can draw them all interactively and add new ones. No result changes: the
