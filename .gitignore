@@ -28,3 +28,6 @@ renv/staging/
 Thumbs.db
 .vscode/
 .idea/
+
+# R graphics device default output
+Rplots.pdf
