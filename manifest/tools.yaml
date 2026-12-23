@@ -28,7 +28,7 @@
 # reads, and add its outputs. Keep `version` in step with R/utils.R.
 # =============================================================================
 
-version: 0.9.0
+version: 0.10.0
 language: R (>= 4.3)
 defaults_file: config/default_params.yaml
 runs_folder: runs/
@@ -251,6 +251,9 @@ methods:
     single_cell_annotation:  {method: "Cell types with SingleR against celldex references (or a reference file); a label per cluster from the majority of its cells (scrna module)", packages: [SingleR, ExperimentHub]}
     single_cell_composition: {method: "Cell-type proportions between groups with propeller (speckle; moderated t-test on logit proportions, samples as replicates) (scrna module)", packages: [speckle]}
     single_cell_de:          {method: "Pseudobulk: raw counts summed per sample and cell type, DESeq2 as the main pipeline (R/deseq.R) (scrna module)", packages: [DESeq2, apeglm]}
+    expression_outliers:     {method: "OUTRIDER: autoencoder-corrected negative binomial test per gene and sample against the reference cohort, sample-wise BH FDR (rare module)", packages: [OUTRIDER]}
+    splicing_outliers:       {method: "FRASER 2: Intron Jaccard Index, autoencoder-corrected beta-binomial test per intron and sample, gene-level FDR (rare module)", packages: [FRASER]}
+    monoallelic_expression:  {method: "Allele counts at heterozygous SNVs, two-sided beta-binomial test against 0.5 with cohort over-dispersion, BH FDR, allele ratio cutoff (rare module)", packages: [stats]}
     cross_study_comparison:  {method: "Results-level comparison of DE results: fold-change correlation, Fisher overlap of significant genes, stratified RRHO, GSEA NES comparison; human-mouse genes through babelgene one-to-one orthologs (compare module)", packages: [babelgene, fgsea]}
   not_allowed:
     - {name: edgeR,          detect: [edgeR, DGEList, calcNormFactors, glmQLFit, glmQLFTest, exactTest, glmLRT], instead: "DESeq2 (the code bank's differential expression)"}
@@ -259,7 +262,8 @@ methods:
     - {name: per-gene t / rank tests, detect: [t.test, wilcox.test, ttest_ind, ttest_rel, mannwhitneyu, wilcoxon, ranksums, kruskal], instead: "DESeq2 for gene-level tests"}
     - {name: batch correction of counts, detect: [ComBat, ComBat_seq, ComBat-seq, RUVSeq, RUVg, svaseq], instead: "add the batch column as a covariate"}
     - {name: other enrichment tools, detect: [clusterProfiler, enricher, enrichGO, enrichKEGG, gseGO, gseKEGG, ReactomePA, enrichR, enrichr, gseapy, GSVA, gsva, ssgsea, topGO, goseq, GOstats, gage, decoupler, g:Profiler, gprofiler], instead: "fgsea (GSEA and fora), as in step 06"}
-    - {name: other splicing tools, detect: [leafcutter, JunctionSeq, VAST-tools, vast-tools, SplAdder, Whippet, SGSeq, LeafCutterMD], instead: "rMATS (splicing module), SUPPA2 (suppa module) or MAJIQ (majiq module)"}
+    - {name: other splicing tools, detect: [leafcutter, JunctionSeq, VAST-tools, vast-tools, SplAdder, Whippet, SGSeq, LeafCutterMD], instead: "rMATS (splicing module), SUPPA2 (suppa module) or MAJIQ (majiq module); for one patient against a cohort, FRASER 2 (rare module)"}
+    - {name: other outlier tools, detect: [OutSingle, PEER, "zscore outlier", IsoTV], instead: "OUTRIDER and FRASER 2 (rare module)"}
     - {name: other isoform-usage tools, detect: [DRIMSeq, dmTest, IsoformSwitchAnalyzeR, isoformSwitchTestDEXSeq, BayesDRIMSeq, satuRn, fishpond, swish], instead: "DEXSeq + stageR in the isoform module (isoforms/scripts/run_isoforms.R)"}
     - {name: merging counts across studies, detect: [IntegrateData, crossStudyMerge], instead: "compare the studies' results with the compare module (compare/scripts/run_compare.R); never merge raw counts from different studies. (Harmony across the samples of one single-cell study is allowed: scrna module)"}
     - {name: per-cell tests between groups, detect: [MAST, NEBULA, "muscat::pbDS", "test.use = \"MAST\""], instead: "pseudobulk DESeq2 per cell type (scrna module, SC09): samples, not cells, are the replicates"}
@@ -1036,6 +1040,90 @@ modules:
     folder: later/
     site:
       attach_to: none                # not on the website yet (FASTQ input comes with the Ada / Globus integration)
+
+  rare:
+    description: >
+      Rare-disease RNA analysis (Tier 1 of the lab's rare-disease plan): which gene, splice junction or
+      allele is abnormal in a patient compared with a reference cohort of the same tissue and protocol.
+      Input check and cohort size, QC and sample identity (sex, PCA, DNA-RNA match), expression outliers
+      (OUTRIDER), splicing outliers (FRASER 2), mono-allelic expression at heterozygous SNVs, one ranked
+      candidate list per proband with the rare variants near each gene (VCF) and whether family members or
+      the cohort share the signal, report and methods text.
+    entry_point: rare/scripts/run_rare.R
+    defaults_file: rare/config/default_params.yaml
+    tests: rare/tests/run_rare_tests.R
+    install: rare/install/install_rare.sh
+    command_examples:
+      - Rscript rare/scripts/run_rare.R --sample_sheet samples.tsv --counts_file counts.csv --gtf_file genes.gtf --run_name family_17
+      - Rscript rare/scripts/run_rare.R --config rare.yaml
+      - Rscript rare/scripts/run_rare.R --based_on runs/<run_id> --set "outrider_padj=0.01;candidate_genes=[TIMMDC1, CLPP]"
+    steps:
+      - {id: 1, name: R01_validate_inputs, critical: true, description: "Sample sheet (roles proband / affected / parent / sibling / control), counts, GTF, junction counts or BAMs, allele counts, VCFs; cohort size; which analyses run"}
+      - {id: 2, name: R02_qc_identity, critical: false, description: "Library size, sex from the RNA (XIST vs Y genes) against the sheet, cohort PCA, DNA-RNA identity from heterozygous SNVs"}
+      - {id: 3, name: R03_expression_outliers, critical: false, description: "OUTRIDER on expressed genes (FPKM filter with a GTF); sample-wise FDR; volcano and expression-rank figures"}
+      - {id: 4, name: R04_splicing_outliers, critical: false, description: "FRASER 2 Intron Jaccard Index from count tables or BAM files; gene-level FDR, change and read cutoffs"}
+      - {id: 5, name: R05_monoallelic, critical: false, description: "Mono-allelic expression at heterozygous SNVs (beta-binomial, allele ratio); genes common in the cohort marked"}
+      - {id: 6, name: R06_candidates, critical: true, description: "Per proband: genes with RNA signals or in the panel, rare variants nearby, family / cohort sharing; ranked"}
+      - {id: 7, name: R07_report, critical: false, description: "report.md per proband, methods.md, figures index"}
+    parameters:
+      run_name:             {type: string, default: rare}
+      seed:                 {type: integer, default: 42}
+      sample_sheet:         {type: path, required: true, description: "One row per RNA sample: sample_id, role, optional family_id, sex, batch, bam, allele_counts, vcf, hpo_terms"}
+      counts_file:          {type: path, default: null, description: Gene counts (genes x samples) for expression outliers}
+      gtf_file:             {type: path, default: null, description: GTF of the same genome (gene lengths, names, positions)}
+      junction_counts_file: {type: path, default: null, description: FRASER raw split-read counts}
+      site_counts_file:     {type: path, default: null, description: FRASER raw non-split counts at splice sites}
+      candidate_genes:      {type: list, default: [], description: Genes of interest from the phenotype (a panel)}
+      candidate_genes_file: {type: path, default: null, description: File with one candidate gene per line}
+      min_cohort:           {type: integer, default: 30, description: Fewer samples = no outlier calls}
+      recommended_cohort:   {type: integer, default: 50}
+      fpkm_cutoff:          {type: number, default: 1, description: "Genes expressed above this FPKM in 5% of samples are tested (a filter, not a normalisation)"}
+      min_counts_no_gtf:    {type: integer, default: 10}
+      encoding_dim:         {type: string, default: auto, description: "auto (OUTRIDER optimal hard threshold) or a number"}
+      outrider_padj:        {type: number, default: 0.05}
+      outrider_min_abs_z:   {type: number, default: 0}
+      outrider_iterations:  {type: integer, default: 15}
+      run_splicing:         {type: enum, values: [auto, true, false], default: auto}
+      fraser_padj:          {type: number, default: 0.1}
+      fraser_delta_jaccard: {type: number, default: 0.1}
+      fraser_min_reads:     {type: integer, default: 5}
+      fraser_min_expression: {type: integer, default: 20}
+      fraser_encoding_dim:  {type: string, default: auto}
+      fraser_iterations:    {type: integer, default: 15}
+      strand_specific:      {type: enum, values: [0, 1, 2], default: 0}
+      paired_end:           {type: bool, default: true}
+      run_mae:              {type: enum, values: [auto, true, false], default: auto}
+      mae_min_coverage:     {type: integer, default: 10}
+      mae_allele_ratio:     {type: number, default: 0.8}
+      mae_padj:             {type: number, default: 0.05}
+      cis_window_kb:        {type: number, default: 100}
+      max_population_af:    {type: number, default: 0.01}
+      af_info_keys:         {type: list, default: [gnomAD_AF, gnomADg_AF, gnomAD_AF_popmax, AF_popmax, MAX_AF, AF]}
+      n_top:                {type: integer, default: 25}
+      plot_palette:         {type: enum, values: [okabe_ito, set2, viridis, greys], default: okabe_ito}
+    outputs:
+      R01_validate_inputs/validation_report.json: Every check with id, status and message
+      R01_validate_inputs/resolved_params.yaml: Cohort sizes, probands, which analyses run
+      R02_qc_identity/qc_samples.csv: Per sample library size, sex from RNA, PCA distance, DNA-RNA concordance, flags
+      R03_expression_outliers/outliers.csv: Expression outliers of all samples (gene, z, FDR, direction)
+      R03_expression_outliers/outrider_results.csv.gz: Every gene x sample
+      "R03_expression_outliers/<proband>/expression.csv": All tested genes of the proband
+      R04_splicing_outliers/outliers.csv: Splicing outliers (gene level when a GTF is given)
+      "R04_splicing_outliers/<proband>/splicing.csv": Every tested intron of the proband
+      R05_monoallelic/mae_results.csv: Mono-allelic sites of the probands
+      "R06_candidates/<proband>/candidates.csv": Ranked candidate genes with all evidence
+      R06_candidates/candidates_summary.json: Cohort, analyses and the top candidates per proband
+      R07_report/report.md: Readable summary per proband
+      R07_report/methods.md: Methods text
+      run_summary.json: Status, cohort, probands, warnings
+    answers:
+      "top candidates of a proband": ["R06_candidates/<proband>/candidates.csv", R06_candidates/candidates_summary.json]
+      "is gene X an outlier": ["R03_expression_outliers/<proband>/expression.csv", "R04_splicing_outliers/<proband>/splicing.csv", "R05_monoallelic/<proband>/mae.csv"]
+      "sample quality / sex / identity": [R02_qc_identity/qc_samples.csv, R02_qc_identity/qc_summary.json]
+      "variants near a gene": ["R06_candidates/<proband>/candidates.csv (variant_list)"]
+      "methods text": [R07_report/methods.md]
+    site:
+      attach_to: none                # its own workspace comes with the rare-disease agent on the site
 
 # Where to find the answer to common questions (paths relative to the run folder)
 answers:
