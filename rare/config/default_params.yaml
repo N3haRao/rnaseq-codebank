@@ -1,0 +1,65 @@
+# =============================================================================
+# Default parameters for the rare-disease module (rare/)
+# =============================================================================
+# Tier 1 of the lab's rare-disease RNA plan: which gene, splice junction or allele is abnormal in a
+# patient (proband) compared with a reference cohort of other samples sequenced the same way.
+#   R03 expression outliers (OUTRIDER)  R04 splicing outliers (FRASER 2)  R05 mono-allelic expression
+#   R06 every signal of a proband in one ranked candidate list, with the variants near each gene
+# One sample is one person's RNA; the reference cohort is what "normal" is learned from, so it must be
+# the same tissue and protocol (ideally 50 or more samples; outlier calls are unreliable below 30).
+# Order of precedence (later wins): this file < --config < --set.
+# =============================================================================
+
+# ---- Run ---------------------------------------------------------------------
+run_name: rare
+seed: 42
+
+# ---- Inputs --------------------------------------------------------------------
+sample_sheet: null            # one row per RNA sample: sample_id, role and (optional) family_id, sex, batch,
+                              # bam, allele_counts, vcf, hpo_terms. role: proband | affected | parent | sibling |
+                              # control. Every sample is part of the reference cohort; probands are reported.
+counts_file: null             # gene counts (genes x samples, first column gene ID): needed for R03
+gtf_file: null                # GTF of the same genome: gene lengths (expression filter), gene names, gene
+                              # coordinates (variants near a gene, junction-to-gene). Optional but recommended.
+junction_counts_file: null    # FRASER raw split-read counts (seqnames, start, end, strand, <samples>) - or
+site_counts_file: null        #   raw non-split counts at splice sites; without them, R04 counts the BAM files
+candidate_genes: []           # genes of interest (a panel from the phenotype), or a file with one gene per line
+candidate_genes_file: null
+
+# ---- Reference cohort ------------------------------------------------------------
+min_cohort: 30                # fewer samples: outlier steps stop (outliers cannot be learned reliably)
+recommended_cohort: 50        # fewer: a warning
+
+# ---- R03 expression outliers (OUTRIDER) ------------------------------------------
+fpkm_cutoff: 1                # genes expressed (FPKM above this) in at least 5% of samples are tested (needs GTF)
+min_counts_no_gtf: 10         # without a GTF: genes with this many reads in at least 5% of samples are tested
+encoding_dim: auto            # auto = chosen by OUTRIDER (findEncodingDim) | a number
+outrider_padj: 0.05           # sample-wise FDR
+outrider_min_abs_z: 0         # optional extra cutoff on |z score| (0 = off)
+outrider_iterations: 15
+
+# ---- R04 splicing outliers (FRASER 2) -----------------------------------------------
+run_splicing: auto            # auto = when junction counts or BAM files are given | true | false
+fraser_padj: 0.1              # gene-level FDR per sample (DROP's default)
+fraser_delta_jaccard: 0.1     # |change in intron Jaccard index|
+fraser_min_reads: 5           # split reads supporting the event in the sample
+fraser_min_expression: 20     # junctions with at least this many reads in one sample are tested
+fraser_encoding_dim: auto
+fraser_iterations: 15
+strand_specific: 0            # for BAM counting: 0 = unstranded, 1 = stranded, 2 = reverse stranded
+paired_end: true
+
+# ---- R05 mono-allelic expression -------------------------------------------------
+run_mae: auto                 # auto = when allele counts are given | true | false
+mae_min_coverage: 10          # reads over a heterozygous SNV
+mae_allele_ratio: 0.8         # one allele carries at least this fraction of reads (DROP's cutoff)
+mae_padj: 0.05
+
+# ---- R06 candidates and variants -----------------------------------------------------
+cis_window_kb: 100            # variants this close to an outlier gene are listed with it
+max_population_af: 0.01       # variants more common than this (gnomAD AF or AF in the VCF INFO) are left out
+af_info_keys: [gnomAD_AF, gnomADg_AF, gnomAD_AF_popmax, AF_popmax, MAX_AF, AF]
+
+# ---- Report and figures ---------------------------------------------------------------
+n_top: 25                     # top candidates per proband in the report
+plot_palette: okabe_ito
