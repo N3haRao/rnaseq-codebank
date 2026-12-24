@@ -71,6 +71,11 @@ for mod in $MODULES; do
         [ -x "$SC_R" ] || fail "the scrna module changed, but its R is not installed: run scrna/install/install_scrna.sh (or set SCRNA_RSCRIPT)."
         echo "== $mod tests ($t, with $SC_R)"; "$SC_R" "$t"; continue
       fi
+      if [ "$mod" = rare ]; then    # its own R (OUTRIDER, FRASER): rare/install/install_rare.sh
+        RARE_R="${RARE_RSCRIPT:-${COPILOT_HOME:-$(cd .. && pwd)}/envs/rare/bin/Rscript}"
+        [ -x "$RARE_R" ] || fail "the rare module changed, but its R is not installed: run rare/install/install_rare.sh (or set RARE_RSCRIPT)."
+        echo "== $mod tests ($t, with $RARE_R)"; "$RARE_R" "$t"; continue
+      fi
       echo "== $mod tests ($t)"; "$RSCRIPT" "$t"
     fi
   fi
