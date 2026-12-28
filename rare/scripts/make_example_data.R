@@ -1,77 +1,113 @@
 #!/usr/bin/env Rscript
 # =============================================================================
-# rare/scripts/make_example_data.R  --  example data with known answers for the rare-disease module
+# rare/scripts/make_example_data.R  --  the example dataset: real patients, nothing planted
 # =============================================================================
-# Built from the packages' real example data (needs OUTRIDER and FRASER):
-#   * expression: the Kremer et al. 2017 fibroblast cohort shipped with OUTRIDER (119 samples), with two planted
-#     outliers: gene GX ~20x lower in proband P1, gene GY ~6x higher in proband P2
-#   * splicing: FRASER's example junction counts of 12 of those patients; the first three are known TIMMDC1 (x2)
-#     and MCOLN1 splicing defects (Kremer 2017), renamed to the first three cohort samples
-#   * mono-allelic expression: synthetic allele counts for 12 samples; P1 expresses only the alternative allele at
-#     the SNVs of GX; gene GZ is mono-allelic in half of the samples (like an imprinted gene)
-#   * variants: P1's VCF has a rare variant in GX and a common one (population AF 0.3)
-# Writes into --out: counts.csv, genes.gtf, raw_junction_counts.tsv, raw_site_counts.tsv, <sample>_alleles.tsv,
-# P1.vcf, samples.tsv, rare.yaml (a ready run config) and truth.json (the planted answers).
-#   Rscript rare/scripts/make_example_data.R --out example_rare
+# Kremer L.S., Bader D.M., Mertes C., et al. Genetic diagnosis of Mendelian disorders via RNA sequencing.
+# Nat Commun 8:15824 (2017). Fibroblast RNA-seq of patients with suspected mitochondrial disease. The FRASER package
+# ships a subset: split-read and splice-site counts of 12 of these individuals, around TIMMDC1 (chr3) and MCOLN1
+# (chr19), hg19. Among them are diagnosed patients with a splice defect in TIMMDC1 or MCOLN1, found in that study.
+#
+# The example asks: given only RNA, which genes are spliced abnormally in two of these patients? The diagnoses are
+# not told to the analysis (no gene panel); expected.json records them so the result can be checked. Expression,
+# one-copy expression and variants are not part of this example: these public data have no gene counts, allele
+# counts or genomes for the same people.
+#
+#   Rscript rare/scripts/make_example_data.R --out example_rare        (needs the FRASER package: rare/install)
+# Writes into --out: raw_junction_counts.tsv, raw_site_counts.tsv, genes.gtf (hg19 genes of the two regions, from
+# UCSC knownGene), samples.tsv, rare.yaml (a ready run config), expected.json and README.md.
 # =============================================================================
 suppressPackageStartupMessages(library(optparse))
 opt <- parse_args(OptionParser(option_list = list(make_option("--out", type = "character", default = "example_rare"))))
 fx <- opt$out
 dir.create(fx, showWarnings = FALSE, recursive = TRUE)
-set.seed(11)
-k <- read.delim(system.file("extdata", "KremerNBaderSmall.tsv", package = "OUTRIDER"), check.names = FALSE)
-k <- as.matrix(k)
-ids <- colnames(k); P1 <- ids[1]; P2 <- ids[2]; P3 <- ids[3]
-mu <- rowMeans(k); ord <- order(-mu)
-GX <- rownames(k)[ord[60]]; GY <- rownames(k)[ord[90]]; GZ <- rownames(k)[ord[120]]
-k[GX, P1] <- round(k[GX, P1] * 0.05)
-k[GY, P2] <- round(k[GY, P2] * 6)
-data.table::fwrite(data.frame(gene_id = rownames(k), k, check.names = FALSE), file.path(fx, "counts.csv"))
-# GTF: the three planted genes (made-up positions on chr1) and the three known splicing genes (hg19)
-gtf <- c(sprintf('chr1\tt\texon\t1000000\t1050000\t.\t+\t.\tgene_id "GX1"; gene_name "%s"; transcript_id "TX1";', GX),
-         sprintf('chr1\tt\texon\t2000000\t2020000\t.\t+\t.\tgene_id "GY1"; gene_name "%s"; transcript_id "TY1";', GY),
-         sprintf('chr1\tt\texon\t3000000\t3010000\t.\t+\t.\tgene_id "GZ1"; gene_name "%s"; transcript_id "TZ1";', GZ),
-         'chr3\tt\texon\t119217368\t119243937\t.\t+\t.\tgene_id "G1"; gene_name "TIMMDC1"; transcript_id "T1";',
-         'chr19\tt\texon\t7587496\t7598895\t.\t+\t.\tgene_id "G2"; gene_name "MCOLN1"; transcript_id "T2";',
-         'chr19\tt\texon\t6361463\t6368919\t.\t+\t.\tgene_id "G3"; gene_name "CLPP"; transcript_id "T3";')
-writeLines(gtf, file.path(fx, "genes.gtf"))
-# splicing: FRASER's 12 example samples renamed to the first 12 cohort samples
 ext <- system.file("extdata", package = "FRASER")
+if (!nzchar(ext)) stop("The FRASER package is needed (rare/install/install_rare.sh).")
+
+# ---- split-read and splice-site counts of 12 individuals (sample1 ... sample12, as in FRASER) -------------------
+ids <- NULL
 for (f in c("raw_junction_counts.tsv.gz", "raw_site_counts.tsv.gz")) {
   d <- data.table::fread(file.path(ext, f))
-  data.table::setnames(d, paste0("sample", 1:12), ids[1:12])
+  ids <- grep("^sample[0-9]+$", names(d), value = TRUE)
   data.table::fwrite(d, file.path(fx, sub(".gz$", "", f)), sep = "\t")
 }
-# allele counts (12 samples) and P1's VCF
-snv_pos <- sort(c(sample(4e6:9e6, 300), 1010000, 1020500, 1031000, 3002000, 3004000))
-write_alleles <- function(s) {
-  n <- rpois(length(snv_pos), 60) + 12
-  pfrac <- rbeta(length(snv_pos), 40, 40)
-  if (s == P1) pfrac[snv_pos %in% c(1010000, 1020500, 1031000)] <- 0.97
-  if (match(s, ids) %% 2 == 0) pfrac[snv_pos %in% c(3002000, 3004000)] <- 0.02
-  alt <- rbinom(length(n), n, pfrac)
-  d <- data.frame(contig = "chr1", position = snv_pos, variantID = ".", refAllele = "A", altAllele = "G",
-                  refCount = n - alt, altCount = alt, totalCount = n)
-  p <- file.path(fx, paste0(s, "_alleles.tsv")); write.table(d, p, sep = "\t", quote = FALSE, row.names = FALSE); p
-}
-allele_files <- vapply(ids[1:12], write_alleles, "")
-vcf <- c("##fileformat=VCFv4.2", '##INFO=<ID=gnomAD_AF,Number=A,Type=Float,Description="AF">',
-         paste(c("#CHROM", "POS", "ID", "REF", "ALT", "QUAL", "FILTER", "INFO", "FORMAT", P1), collapse = "\t"),
-         sprintf("chr1\t%d\t.\tA\tG\t50\tPASS\tgnomAD_AF=0.35\tGT\t0/1", snv_pos),   # common SNPs (used for allele counts)
-         "chr1\t1025000\t.\tC\tT\t50\tPASS\tgnomAD_AF=0.00002\tGT\t0/1",
-         "chr1\t1040000\t.\tG\tA\t50\tPASS\tgnomAD_AF=0.3\tGT\t0/1")
-vcf <- vcf[order(grepl("^chr1", vcf), as.integer(sub("^chr1\t([0-9]+).*$", "\\1", ifelse(grepl("^chr1", vcf), vcf, "chr1\t0"))))]
-writeLines(vcf, file.path(fx, "P1.vcf"))
-ss <- data.frame(sample_id = ids, role = c("proband", "proband", "proband", rep("control", length(ids) - 3)),
-                 family_id = c("F1", "F2", "F3", rep(NA, length(ids) - 3)), allele_counts = NA, vcf = NA)
-ss$allele_counts[1:12] <- basename(allele_files)
-ss$vcf[1] <- "P1.vcf"
-write.table(ss, file.path(fx, "samples.tsv"), sep = "\t", quote = FALSE, row.names = FALSE, na = "")
-cfg <- list(sample_sheet = "samples.tsv", counts_file = "counts.csv", gtf_file = "genes.gtf",
-            junction_counts_file = "raw_junction_counts.tsv", site_counts_file = "raw_site_counts.tsv",
-            min_cohort = 10, candidate_genes = list("TIMMDC1"), run_name = "planted")
-yaml::write_yaml(cfg, file.path(fx, "rare.yaml"))
-truth <- list(P1 = P1, P2 = P2, P3 = P3, GX = GX, GY = GY, GZ = GZ)
-jsonlite::write_json(truth, file.path(fx, "truth.json"), auto_unbox = TRUE, pretty = TRUE)
-cat(sprintf("Planted: %s low in %s, %s high in %s, MAE in %s for %s; GZ = %s\n", GX, P1, GY, P2, GX, P1, GZ))
 
+# ---- genes of the two regions (hg19, UCSC knownGene with NCBI gene symbols; written out so no annotation package
+#      is needed): chromosome, start, end, strand, symbol ------------------------------------------------------------
+genes <- c(
+    "chr19	7049351	7051746	+	MBD3L2",
+    "chr19	7056216	7058645	-	MBD3L3",
+    "chr19	7069471	7087978	+	ZNF557",
+    "chr19	7112266	7294011	-	INSR",
+    "chr19	7447720	7537371	+	ARHGEF18",
+    "chr19	7541756	7554286	-	PEX11G",
+    "chr19	7562445	7573336	+	SAXO5",
+    "chr19	7581004	7585911	+	ZNF358",
+    "chr19	7587496	7598895	+	MCOLN1",
+    "chr19	7599038	7626653	+	PNPLA6",
+    "chr19	7660788	7683196	+	CAMSAP3",
+    "chr19	7684411	7694439	-	XAB2",
+    "chr19	7694671	7696510	+	PET100",
+    "chr19	7696501	7698634	-	PCP2",
+    "chr19	7701987	7712760	+	STXBP2",
+    "chr19	7733972	7735340	+	RETN",
+    "chr19	7741943	7744719	+	MCEMP1",
+    "chr19	7745707	7747748	+	TRAPPC5",
+    "chr19	7753643	7767032	-	FCER2",
+    "chr19	7793843	7797057	-	CLEC4G",
+    "chr19	7804881	7812464	-	CD209",
+    "chr19	7828035	7834491	+	CLEC4M",
+    "chr19	7852370	7855898	+	CLEC4GP1",
+    "chr19	7895161	7929862	+	EVI5L",
+    "chr19	7933605	7939326	-	PRR36",
+    "chr19	7943517	7945117	-	LYPLA2P2",
+    "chr19	7953390	7966908	+	LRRC8E",
+    "chr19	7968765	7979363	+	MAP2K7",
+    "chr19	7981032	7983980	+	TGFBR3L",
+    "chr19	7985194	7988136	+	SNAPC2",
+    "chr19	7989381	7991051	-	CTXN1",
+    "chr19	7991603	8008708	-	TIMM44",
+    "chr19	8023457	8070529	-	ELAVL1",
+    "chr3	118892425	118924000	+	UPK1B",
+    "chr3	118930587	118959752	-	B4GALT4",
+    "chr3	119013220	119138323	+	ARHGAP31",
+    "chr3	119147807	119182529	-	TMEM39A",
+    "chr3	119187785	119213554	+	POGLUT1",
+    "chr3	119217368	119243125	+	TIMMDC1",
+    "chr3	119243140	119278481	-	CD80",
+    "chr3	119298523	119308792	+	ADPRH",
+    "chr3	119316695	119348658	+	PLA1A",
+    "chr3	119360908	119396243	-	POPDC2",
+    "chr3	119388372	119396243	-	COX17",
+    "chr3	119421869	119485949	+	CFAP91",
+    "chr3	119499331	119537332	+	NR1I2",
+    "chr3	119540802	119813264	-	GSK3B",
+    "chr3	119884328	119963325	-	GPR156"
+)
+g <- do.call(rbind, strsplit(genes, "\t"))
+writeLines(sprintf('%s\tknownGene\texon\t%s\t%s\t.\t%s\t.\tgene_id "%s"; gene_name "%s"; transcript_id "%s.1";',
+                   g[, 1], g[, 2], g[, 3], g[, 4], g[, 5], g[, 5], g[, 5]), file.path(fx, "genes.gtf"))
+
+# ---- who is who: three individuals are the patients of this example; the other nine are the reference cohort ------
+probands <- c("sample1", "sample3")   # sample2: its diagnosis (CLPP) lies outside the two regions
+ss <- data.frame(sample_id = ids, role = ifelse(ids %in% probands, "proband", "control"),
+                 family_id = ifelse(ids %in% probands, paste0("F", match(ids, probands)), ""))
+write.table(ss, file.path(fx, "samples.tsv"), sep = "\t", quote = FALSE, row.names = FALSE, na = "")
+yaml::write_yaml(list(sample_sheet = "samples.tsv", gtf_file = "genes.gtf", junction_counts_file = "raw_junction_counts.tsv",
+                      site_counts_file = "raw_site_counts.tsv", min_cohort = 10, run_name = "kremer2017_splicing"),
+                 file.path(fx, "rare.yaml"))
+st <- read.delim(file.path(ext, "sampleTable.tsv"))
+jsonlite::write_json(list(source = "Kremer et al. 2017, Nat Commun 8:15824 (subset shipped with the FRASER package)",
+                          genome = "hg19", individuals = length(ids), probands = probands,
+                          fraser_sample_table = st[, intersect(c("sampleID", "gene"), names(st))],
+                          expected = list(sample1 = "TIMMDC1 (ranked first; with a reference cohort of only 10 not significant)",
+                                          sample3 = "MCOLN1 (significant)")),
+                     file.path(fx, "expected.json"), auto_unbox = TRUE, pretty = TRUE)
+writeLines(c("# Example: splice defects in real patients (Kremer et al. 2017)", "",
+             "Split-read and splice-site counts of 12 individuals from Kremer et al. 2017 (*Nat Commun* 8:15824), around TIMMDC1 and",
+             "MCOLN1 (hg19), as shipped with the FRASER package. sample1 (TIMMDC1 defect) and sample3 (MCOLN1 defect) are the patients",
+             "of this example; the other ten are the reference cohort. Nothing is planted: the diagnoses come from the study, and the",
+             "analysis is not told them. Expected: MCOLN1 is a significant splicing outlier in sample3; TIMMDC1 is sample1's strongest",
+             "signal but not significant with so small a cohort (50 or more individuals are recommended)."),
+           file.path(fx, "README.md"))
+cat(sprintf("Example ready in %s: %d individuals (%s are the patients), %d genes\n", normalizePath(fx), length(ids),
+            paste(probands, collapse = ", "), length(genes)))
