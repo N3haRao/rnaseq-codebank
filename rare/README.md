@@ -60,13 +60,24 @@ Install once per server: `rare/install/install_rare.sh` (R, OUTRIDER, FRASER; op
 
 ## Tests
 
-`Rscript rare/tests/run_rare_tests.R` (about 3 minutes) builds data with known answers from the packages' real
-example data: the Kremer et al. 2017 fibroblast cohort (119 samples) with two planted expression outliers;
+`Rscript rare/tests/run_rare_tests.R` (about 4 minutes) builds test data with planted answers
+(`rare/tests/make_test_data.R`) from the packages' real example data: the Kremer et al. 2017 fibroblast cohort (119 samples) with two planted expression outliers;
 FRASER's example junction counts of 12 of these patients, three with known TIMMDC1 and MCOLN1 splicing
 defects; synthetic allele counts with planted mono-allelic expression; and a VCF with one rare and one common
 variant in the planted gene. It checks that the planted gene is the first candidate with both signals and
 only the rare variant, that MCOLN1 is called and TIMMDC1 ranks first, that a gene mono-allelic in half the
-cohort is marked and ranked down, reruns, and bad inputs.
+cohort is marked and ranked down, reruns, and bad inputs. It also runs the example (below) and checks its findings.
+
+## The example (real patients, nothing planted)
+
+`Rscript rare/scripts/make_example_data.R --out example_rare` writes the website's example: split-read and
+splice-site counts of 12 individuals from Kremer et al. 2017 (*Nat Commun* 8:15824), the subset shipped with the
+FRASER package (around TIMMDC1 and MCOLN1, hg19), with the real genes of those regions. Two of them are the example's
+patients: sample1 (diagnosed with a TIMMDC1 splice defect in the study) and sample3 (MCOLN1); the other ten are the
+reference cohort. The analysis is not told the diagnoses. MCOLN1 comes out as a significant splicing outlier in
+sample3; TIMMDC1 is sample1's strongest signal but not significant with so small a cohort (50 or more people are
+recommended). These public data have only splicing for the same people, so the example has no expression,
+one-copy expression or variants (the tests cover those).
 
 ## What comes next (Tier 2, from the plan)
 
