@@ -45,10 +45,10 @@ run_rare <- function(args) {
   list(code = code, run_dir = if (length(after)) after[1] else NA, log = log)
 }
 
-# ---- Test data (rare/scripts/make_example_data.R: the same data the website's example uses) -----------
+# ---- Test data with planted answers (rare/tests/make_test_data.R) ---------------------------------------------
 fx <- file.path(out_root, "fixtures")
-code <- system2(rscript, c("rare/scripts/make_example_data.R", "--out", shQuote(fx)))
-if (code != 0) stop("make_example_data.R failed")
+code <- system2(rscript, c("rare/tests/make_test_data.R", "--out", shQuote(fx)))
+if (code != 0) stop("make_test_data.R failed")
 truth <- jsonlite::read_json(file.path(fx, "truth.json"))
 for (k in names(truth)) assign(k, truth[[k]])
 ss <- read.delim(file.path(fx, "samples.tsv"), check.names = FALSE, colClasses = "character")
@@ -107,6 +107,23 @@ r4 <- run_rare(c("--sample_sheet", shQuote(file.path(fx, "small.tsv")), "--count
 v4 <- read_json_file(file.path(r4$run_dir, "R01_validate_inputs", "validation_report.json"))
 e4 <- read_json_file(file.path(r4$run_dir, "R03_expression_outliers", "expression_summary.json"))
 record("F2 small cohort: warning, R03 skipped, run still finishes", r4$code == 0 && any(v4$checks$id == "cohort_expression" & v4$checks$status == "warning") && isFALSE(e4$ran))
+
+# ---- G. the website's example: real patients, nothing planted ---------------------------------------------------
+cat("G. the example (Kremer et al. 2017 patients, splicing only)\n")
+ex <- file.path(out_root, "example")
+code <- system2(rscript, c("rare/scripts/make_example_data.R", "--out", shQuote(ex)), stdout = FALSE, stderr = FALSE)
+r5 <- if (code == 0) run_rare(c("--config", shQuote(file.path(ex, "rare.yaml")))) else list(code = 1, run_dir = NA)
+record("G1 example made and run", code == 0 && r5$code == 0)
+if (r5$code == 0) {
+  g3 <- read_table_file(file.path(r5$run_dir, "R06_candidates", "sample3", "candidates.csv"))
+  record("G2 MCOLN1 is sample3's first candidate (a significant splicing outlier)", nrow(g3) > 0 && g3$gene[1] == "MCOLN1",
+         if (nrow(g3)) paste("first:", g3$gene[1]) else "none")
+  s1 <- read_json_file(file.path(r5$run_dir, "R04_splicing_outliers", "splicing_summary.json"))$probands$sample1
+  record("G3 TIMMDC1 is sample1's strongest splicing signal", identical(unlist(s1$top_by_p)[1], "TIMMDC1"),
+         paste("first by p:", unlist(s1$top_by_p)[1]))
+  e5 <- read_json_file(file.path(r5$run_dir, "R03_expression_outliers", "expression_summary.json"))
+  record("G4 no gene counts in the example: expression outliers not looked for", isFALSE(e5$ran))
+}
 
 cat(sprintf("\n%d passed, %d failed\n", sum(results$status == "PASS"), sum(results$status == "FAIL")))
 write.csv(results, file.path(out_root, "test_results.csv"), row.names = FALSE)
