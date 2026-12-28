@@ -2,6 +2,17 @@
 
 Each release is tagged in git (`git tag v0.1.0`). Every run records the commit it used in `provenance.json`.
 
+## v0.10.1
+
+- **Rare disease: the example is real data, nothing planted.** `rare/scripts/make_example_data.R` now writes splice
+  counts of 12 individuals from Kremer et al. 2017 (the FRASER package's subset, with the real hg19 genes of its two
+  regions); sample1 (TIMMDC1 defect) and sample3 (MCOLN1 defect) are the patients. MCOLN1 is found as a significant
+  splicing outlier; TIMMDC1 ranks first for sample1 but is not significant with a 10-person cohort. The data with
+  planted answers moved to `rare/tests/make_test_data.R` and are used by the tests only (the expression and splicing
+  samples there are different people renamed to match: fine for testing code, not for showing results).
+- Tests: 19 (new: the example's findings).
+- Analyses: unchanged.
+
 ## v0.10.0
 
 - New **rare-disease module** (`rare/`), Tier 1 of the lab's rare-disease RNA plan: for each patient (proband), what is
