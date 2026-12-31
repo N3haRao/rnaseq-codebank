@@ -38,9 +38,10 @@ opt <- parse_args(OptionParser(option_list = list(
   make_option("--based_on", type = "character", help = "Start from the parameters of an earlier scrna run folder"),
   make_option("--runs_dir", type = "character", help = "Where run folders are created (default: <repo>/runs)"),
   make_option("--run_name", type = "character", help = "Short label for the run folder name"),
-  make_option("--steps", type = "character", default = "1-10", help = "Steps to run, e.g. 1-10 or 5-10 [default %default]"),
+  make_option("--steps", type = "character", default = "1-15", help = "Steps to run, e.g. 1-15, 1-10 or 11-15 [default %default]"),
   make_option("--set", type = "character", help = "Overrides, e.g. \"cluster_resolution=0.8;covariates=[donor]\""),
   make_option("--input_dir", type = "character", help = "Folder with one 10x output (folder or .h5) per sample, named by sample ID"),
+  make_option("--fastq_dir", type = "character", help = "Alternative: raw reads, <sample>_S1_L001_R1_001.fastq.gz / _R2_ (STARsolo, step SC00)"),
   make_option("--input_rds", type = "character", help = "Alternative: a Seurat object or SingleCellExperiment (.rds) with raw counts"),
   make_option("--sample_column", type = "character", help = "input_rds: cell-metadata column with the sample of each cell"),
   make_option("--metadata_file", type = "character", help = "Sample table (first column = sample IDs)"),
@@ -71,14 +72,15 @@ if (!is.null(opt$config)) {
   if (!file.exists(cfg)) stop("Config file not found: ", opt$config)
   params <- modifyList(params, yaml::read_yaml(cfg) %||% list())
 }
-cli <- opt[intersect(c("input_dir", "input_rds", "sample_column", "metadata_file", "condition", "reference_level", "test_level", "run_name"), names(opt))]
+cli <- opt[intersect(c("input_dir", "fastq_dir", "input_rds", "sample_column", "metadata_file", "condition", "reference_level", "test_level", "run_name"), names(opt))]
 params <- modifyList(params, c(cli[!vapply(cli, is.null, logical(1))], parse_set_string(opt$set)))
 for (k in SCRNA_LIST_PARAMS) if (k %in% names(params)) params[[k]] <- as_list_param(params[[k]])
 unknown <- setdiff(names(params), c(names(defaults), "based_on"))
 if (length(unknown)) log_warn("Unknown parameter(s) ignored (typo?): ", paste(unknown, collapse = ", "))
 
 # ---- Run folder ----------------------------------------------------------------------------
-for (k in c("input_dir", "input_rds", "metadata_file", "annotation_reference_file")) {
+for (k in c("input_dir", "fastq_dir", "input_rds", "metadata_file", "annotation_reference_file", "genome_fasta", "gtf", "star_index",
+           "barcode_whitelist", "bulk_counts_file", "bulk_metadata_file")) {
   p <- resolve_path(params[[k]])
   if (!is.null(p) && file.exists(p)) params[[k]] <- normalizePath(p)
 }
@@ -102,7 +104,10 @@ if (min(steps) > 1) {
   first <- min(steps)
   for (st in SCRNA_STEPS[seq_len(first - 1)]) {
     src <- file.path(opt$based_on, st$name)
-    if (!dir.exists(src)) stop("--based_on run has no ", st$name, " folder.")
+    if (!dir.exists(src)) {
+      if (st$critical) stop("--based_on run has no ", st$name, " folder.")
+      next                                     # an optional step the earlier run did not complete
+    }
     invisible(file.copy(src, run_dir, recursive = TRUE))
     pv <- file.path(opt$based_on, "provenance", paste0(st$name, ".json"))
     if (file.exists(pv)) { dir.create(file.path(run_dir, "provenance"), showWarnings = FALSE); invisible(file.copy(pv, file.path(run_dir, "provenance"))) }
@@ -111,6 +116,8 @@ if (min(steps) > 1) {
   if (!any(have)) stop("The --based_on run kept no Seurat object before step ", first, " (keep_objects: final keeps only SC07's). ",
                        "Rerun from step 1, or from step 8 to change composition / pseudobulk settings; set keep_objects: all to rerun from any step.")
   needed <- max(which(have))
+  # the reads step of the earlier run (large: linked, not copied)
+  if (dir.exists(file.path(opt$based_on, "SC00_reads"))) file.symlink(normalizePath(file.path(opt$based_on, "SC00_reads")), file.path(run_dir, "SC00_reads"))
   log_info(sprintf("Steps 1-%d reused from %s (Seurat object of %s).", first - 1, basename(opt$based_on), SCRNA_STEPS[[needed]]$name))
 }
 
@@ -118,10 +125,17 @@ if (min(steps) > 1) {
 rscript <- file.path(R.home("bin"), "Rscript")
 records <- list()
 overall <- "success"
-for (i in steps) {
-  st <- SCRNA_STEPS[[i]]
+from_reads <- min(steps) == 1 && !is.null(params$fastq_dir) && is.null(params$input_dir) && is.null(params$input_rds)
+for (i in c(if (from_reads) 0L, steps)) {
+  st <- if (i == 0L) SCRNA_READS_STEP else SCRNA_STEPS[[i]]
   log_file <- file.path(run_dir, "logs", paste0(st$name, ".log"))
   log_info(sprintf("Step %d/%d: %s ...", i, length(SCRNA_STEPS), st$name))
+  if (i == 1L && from_reads) {   # SC01 reads the counts STARsolo wrote
+    params$input_dir <- file.path(run_dir, "SC00_reads", "counts")
+    write_yaml_file(params, file.path(run_dir, "params.yaml"),
+                    header = c("Parameters requested for this single-cell run (defaults + config + overrides).",
+                               "input_dir: the counts of step SC00 (STARsolo). Step SC01 fills in the rest: see SC01_validate_scrna/resolved_params.yaml"))
+  }
   t0 <- Sys.time()
   code <- system(paste(shQuote(rscript), shQuote(file.path(SCRNA_ROOT, "scripts", paste0(st$name, ".R"))), "--run_dir", shQuote(run_dir),
                        ">", shQuote(log_file), "2>&1"))
