@@ -2,6 +2,39 @@
 
 Each release is tagged in git (`git tag v0.1.0`). Every run records the commit it used in `provenance.json`.
 
+## v0.11.0
+
+Single-cell module (`scrna/`): from raw reads to velocity, communication, splicing, poly(A) sites and integration with
+other omics. Steps 1-10 are unchanged.
+- **SC00 raw reads** (only with `fastq_dir`): STARsolo with Cell Ranger 4+ settings (whitelist correction, UMI
+  collapsing, EmptyDrops cell calling); counts genes (cells) or genes with introns (`assay: nuclei`), spliced /
+  unspliced reads, per-cell junction reads, and keeps a tagged BAM. Chemistry from the R1 length; 10x whitelist
+  downloaded once; STAR index built once from `genome_fasta` + `gtf`. Flags low valid-barcode / mapping / in-gene rates.
+- **SC11 RNA velocity**: scVelo on the study's own embedding and UMAP (stream plots, pseudotime, velocity per gene and
+  cell type, driver genes). Patches two scVelo 0.3 incompatibilities with current numpy / scipy at run time.
+- **SC12 cell-cell communication**: LIANA consensus per group; per-sample interaction strengths (counts per 10,000,
+  continuous even near the expression threshold) compared between groups with a moderated t-test (paired with a
+  donor covariate). `lr_resource` can also be a CSV of your own pairs.
+- **SC13 splicing per cell type**: pseudobulk junction counts, edgeR diffSpliceDGE, gene-level FDR, percent used.
+- **SC14 poly(A) sites per cell type**: sites from peaks of read 3' ends in each gene's 3' region (extension stops
+  before the next gene on the same strand), edgeR diffSpliceDGE over sites, proximal share (shorter / longer 3' ends).
+- **SC15 integration**: bulk RNA-seq deconvolution with the study's own cell types (NNLS, cell shares corrected for
+  RNA per cell; groups compared), and MOFA2 across pseudobulk expression, composition and `extra_layers` (other omics
+  per sample), with factors related to the groups.
+- Steps 11-15 are optional and say why when they cannot run; `--steps` defaults to 1-15; a `--based_on` rerun no
+  longer needs the earlier run's optional step folders.
+- Tests: section F, a simulated genome and 10x v3 FASTQ run end to end with planted answers for every new step.
+- Install: `scrna/install/install_scrna.sh` adds STAR, samtools, edgeR, Rsamtools, GenomicAlignments, rtracklayer,
+  nnls, MOFA2 to the scrna R environment (in place for existing ones) and makes `$COPILOT_HOME/envs/scpy` (scanpy,
+  scVelo, LIANA, mofapy2).
+- Methods policy: STARsolo, scVelo, LIANA, diffSpliceDGE (splicing, poly(A) sites), NNLS deconvolution and MOFA2 added
+  as allowed methods (scrna module).
+
+### For the copilot
+
+- The single-cell workspace runs steps 1-15 automatically (the step list comes from the manifest); steps 11-15 report
+  "not run" with the reason until the site offers FASTQ input, bulk counts and extra layers in its setup.
+
 ## v0.10.1
 
 - **Rare disease: the example is real data, nothing planted.** `rare/scripts/make_example_data.R` now writes splice
