@@ -17,7 +17,8 @@
 # Inputs (fastq_dir): Cell Ranger / bcl2fastq names, <sample>_S1_L001_R1_001.fastq.gz and _R2_ (several lanes are
 # joined), or one folder per sample holding them. R1 = cell barcode + UMI, R2 = cDNA. Chemistry: auto (from the R1
 # length: 26 nt = 10x v2, 28 nt or more = 10x v3/v3.1) or chemistry: 10x_v2 | 10x_v3. Whitelist: auto (10x's list
-# for that chemistry, downloaded once from github.com/10XGenomics/cellranger into the cache) or a file, or none.
+# for that chemistry, downloaded once into the cache from the kallisto | bustools project's copy on GitHub; the number of
+# barcodes is checked), a file (Cell Ranger's lib/python/cellranger/barcodes/), or none.
 # Reference: star_index (a STAR index folder), or genome_fasta + gtf: the index is built once into the cache.
 #
 # Outputs (in <run_dir>/SC00_reads/): <sample>/ (STARsolo output: Solo.out/..., Log.final.out, BAM),
@@ -96,15 +97,24 @@ cache_root <- function(sub) {
 }
 wl <- params$barcode_whitelist %||% "auto"
 if (identical(wl, "auto")) {
-  name <- if (chem == "10x_v2") "737K-august-2016.txt" else "3M-february-2018.txt.gz"
-  wl <- file.path(cache_root("whitelists"), name)
+  # 10x's lists (737K-august-2016 for v2, 3M-february-2018 for v3) as the kallisto | bustools project distributes them
+  # (10x ships them inside Cell Ranger only); the number of barcodes is checked after the download
+  src <- if (chem == "10x_v2")
+    list(name = "737K-august-2016.txt", n = 737280L, url = "https://github.com/BUStools/getting_started/releases/download/getting_started/10xv2_whitelist.txt") else
+    list(name = "3M-february-2018.txt", n = 6794880L, url = "https://github.com/BUStools/getting_started/releases/download/species_mixing/10xv3_whitelist.txt")
+  wl <- file.path(cache_root("whitelists"), src$name)
   if (!file.exists(wl)) {
-    url <- paste0("https://raw.githubusercontent.com/10XGenomics/cellranger/master/lib/python/cellranger/barcodes/", name)
-    log_info("Downloading the 10x barcode whitelist ", name, " (once) ...")
-    ok <- tryCatch(utils::download.file(url, paste0(wl, ".part"), quiet = TRUE, mode = "wb") == 0, error = function(e) FALSE)
-    if (!ok) fail("Could not download the 10x barcode whitelist from ", url, ". Give the file with barcode_whitelist (it is in ",
-                  "Cell Ranger's lib/python/cellranger/barcodes/), or barcode_whitelist: none.")
-    file.rename(paste0(wl, ".part"), wl)
+    log_info("Downloading the 10x barcode whitelist ", src$name, " (once) ...")
+    part <- paste0(wl, ".part")
+    ok <- tryCatch(utils::download.file(src$url, part, quiet = TRUE, mode = "wb") == 0, error = function(e) FALSE)
+    n <- if (ok) length(readLines(part)) else 0L
+    if (!ok || n != src$n) {
+      unlink(part)
+      fail("Could not download the 10x barcode whitelist ", src$name, if (ok) sprintf(" (got %d barcodes, expected %d)", n, src$n), " from ", src$url,
+           ". Give the file with barcode_whitelist: it comes with Cell Ranger (lib/python/cellranger/barcodes/", src$name,
+           "[.gz]), or set barcode_whitelist: none (no barcode correction).")
+    }
+    file.rename(part, wl)
   }
 }
 if (!identical(wl, "none") && grepl("\\.gz$", wl)) {           # STAR reads the list as plain text
@@ -159,6 +169,9 @@ for (s in samples) {
             "--soloCellFilter", strsplit(params$cell_filter %||% "EmptyDrops_CR", " ")[[1]],
             "--soloStrand", params$strand %||% "Forward",
             "--outSAMtype", if (keep_bam) c("BAM", "SortedByCoordinate") else "None",
+            # memory for sorting the BAM: STAR's default (the index size) is too small for small genomes / many threads
+            if (keep_bam) c("--limitBAMsortRAM", format(as.numeric(params$bam_sort_ram_gb %||% 8) * 1e9, scientific = FALSE),
+                            "--outBAMsortingBinsN", 100),
             if (keep_bam) c("--outSAMattributes", "NH", "HI", "nM", "AS", "CR", "UR", "CB", "UB", "GX", "GN", "sS", "sQ", "sM"),
             "--outFileNamePrefix", shQuote(paste0(sd, "/")))
   log_info(sprintf("  %s: STARsolo on %d lane(s) ...", s, length(r1)))
