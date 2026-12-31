@@ -28,7 +28,7 @@
 # reads, and add its outputs. Keep `version` in step with R/utils.R.
 # =============================================================================
 
-version: 0.10.1
+version: 0.11.0
 language: R (>= 4.3)
 defaults_file: config/default_params.yaml
 runs_folder: runs/
@@ -251,6 +251,12 @@ methods:
     single_cell_annotation:  {method: "Cell types with SingleR against celldex references (or a reference file); a label per cluster from the majority of its cells (scrna module)", packages: [SingleR, ExperimentHub]}
     single_cell_composition: {method: "Cell-type proportions between groups with propeller (speckle; moderated t-test on logit proportions, samples as replicates) (scrna module)", packages: [speckle]}
     single_cell_de:          {method: "Pseudobulk: raw counts summed per sample and cell type, DESeq2 as the main pipeline (R/deseq.R) (scrna module)", packages: [DESeq2, apeglm]}
+    single_cell_reads:       {method: "FASTQ to counts with STARsolo (Cell Ranger 4+ settings, EmptyDrops cell calling; Gene / GeneFull, Velocyto, SJ) (scrna module, SC00)", packages: [STAR]}
+    single_cell_velocity:    {method: "RNA velocity with scVelo (stochastic or dynamical) on the study's embedding and UMAP; describes cells, does not compare groups (scrna module, SC11)", packages: [scvelo]}
+    single_cell_communication: {method: "LIANA consensus ranking per group; interaction strength per sample (ligand x receptor mean expression), groups compared with samples as replicates, moderated t-test, BH (scrna module, SC12)", packages: [liana]}
+    single_cell_splicing:    {method: "Pseudobulk junction counts per cell type and sample (STARsolo SJ), edgeR diffSpliceDGE, Simes gene-level FDR (scrna module, SC13)", packages: [edgeR]}
+    single_cell_apa:         {method: "Poly(A) sites from peaks of read 3' ends; site counts per cell type and sample; edgeR diffSpliceDGE (scrna module, SC14)", packages: [edgeR, Rsamtools, GenomicAlignments]}
+    single_cell_integration: {method: "Bulk deconvolution by NNLS on the study's cell-type profiles; MOFA2 across sample-level layers (scrna module, SC15)", packages: [nnls, MOFA2, mofapy2]}
     expression_outliers:     {method: "OUTRIDER: autoencoder-corrected negative binomial test per gene and sample against the reference cohort, sample-wise BH FDR (rare module)", packages: [OUTRIDER]}
     splicing_outliers:       {method: "FRASER 2: Intron Jaccard Index, autoencoder-corrected beta-binomial test per intron and sample, gene-level FDR (rare module)", packages: [FRASER]}
     monoallelic_expression:  {method: "Allele counts at heterozygous SNVs, two-sided beta-binomial test against 0.5 with cohort over-dispersion, BH FDR, allele ratio cutoff (rare module)", packages: [stats]}
@@ -267,7 +273,7 @@ methods:
     - {name: other isoform-usage tools, detect: [DRIMSeq, dmTest, IsoformSwitchAnalyzeR, isoformSwitchTestDEXSeq, BayesDRIMSeq, satuRn, fishpond, swish], instead: "DEXSeq + stageR in the isoform module (isoforms/scripts/run_isoforms.R)"}
     - {name: merging counts across studies, detect: [IntegrateData, crossStudyMerge], instead: "compare the studies' results with the compare module (compare/scripts/run_compare.R); never merge raw counts from different studies. (Harmony across the samples of one single-cell study is allowed: scrna module)"}
     - {name: per-cell tests between groups, detect: [MAST, NEBULA, "muscat::pbDS", "test.use = \"MAST\""], instead: "pseudobulk DESeq2 per cell type (scrna module, SC09): samples, not cells, are the replicates"}
-    - {name: other single-cell toolkits, detect: [scanpy, Scanpy, scran::findMarkers, Monocle, monocle3, CellTypist, celltypist, scVI, scvi-tools], instead: "the scrna module (Seurat, scDblFinder, harmony, SingleR, speckle, DESeq2)"}
+    - {name: other single-cell toolkits, detect: [scanpy, Scanpy, scran::findMarkers, Monocle, monocle3, CellTypist, celltypist, scVI, scvi-tools], instead: "the scrna module (Seurat, scDblFinder, harmony, SingleR, speckle, DESeq2; its own steps SC11-SC15 use scVelo, LIANA and MOFA2 through fixed scripts)"}
     - {name: other RRHO implementations, detect: [RRHO2, "RRHO::", "RRHO("], instead: "rrho_map() in the compare module (stratified RRHO, BY correction)"}
     - {name: other normalisation, detect: [TPM, RPKM, FPKM, cpm(, rpkm(, quantile normalization, normalize.quantiles], instead: "DESeq2 size factors / VST for analysis; other units only for display, labelled as such"}
 
@@ -927,7 +933,11 @@ modules:
       across samples, clusters and UMAP, marker genes, cell types from a reference (SingleR,
       celldex), cell-type composition between two groups (propeller) and differential expression
       per cell type on pseudobulk counts with the code bank's DESeq2 analysis (R/deseq.R, as the
-      main pipeline). Samples, never cells, are the replicates.
+      main pipeline). Samples, never cells, are the replicates. Since v0.11.0 also: raw reads
+      (FASTQ) to counts with STARsolo (SC00), RNA velocity (scVelo), cell-cell communication
+      (LIANA, groups compared per sample), splicing and poly(A) site usage per cell type
+      (pseudobulk, edgeR diffSpliceDGE), and integration with other omics (bulk RNA-seq
+      deconvolution; MOFA2 across sample-level layers).
     entry_point: scrna/scripts/run_scrna.R
     defaults_file: scrna/config/default_params.yaml
     tests: scrna/tests/run_scrna_tests.R
@@ -936,6 +946,8 @@ modules:
       - Rscript scrna/scripts/run_scrna.R --input_dir <cellranger_outs> --metadata_file samples.csv --condition treatment --reference_level ctrl --test_level stim --set "covariates=[donor]"
       - Rscript scrna/scripts/run_scrna.R --input_rds sce.rds --sample_column sample --condition stim --reference_level ctrl --test_level stim --set "annotation_reference=monaco_immune"
       - Rscript scrna/scripts/run_scrna.R --based_on runs/<run_id> --steps 8-10 --set "log2fc_cutoff=0.5"
+      - Rscript scrna/scripts/run_scrna.R --fastq_dir fastq/ --metadata_file samples.csv --condition treatment --reference_level ctrl --test_level stim --set "genome_fasta=GRCh38.fa;gtf=gencode.gtf"
+      - Rscript scrna/scripts/run_scrna.R --based_on runs/<run_id> --steps 15 --set "bulk_counts_file=bulk_counts.csv;extra_layers=[lipids.csv]"
     steps:
       - {id: 1, name: SC01_validate_scrna, critical: true, description: "Read the samples (10x folders / .h5, or one .rds); check the sample table, groups, replicates, covariates, raw counts, gene names, mitochondrial genes"}
       - {id: 2, name: SC02_cell_qc, critical: true, description: "Remove low-quality cells: UMIs, genes and % mitochondrial, limits per sample (median +/- MADs, never looser than fixed limits); flag samples"}
@@ -947,6 +959,12 @@ modules:
       - {id: 8, name: SC08_composition, critical: false, description: "Cell-type proportions per sample; propeller test between the groups (samples as replicates)"}
       - {id: 9, name: SC09_pseudobulk_de, critical: false, description: "Per cell type: counts summed per sample, DESeq2 (R/deseq.R) test vs reference"}
       - {id: 10, name: SC10_scrna_report, critical: false, description: Methods paragraph}
+      - {id: 11, name: SC11_velocity, critical: false, description: "RNA velocity with scVelo from spliced / unspliced counts (SC00 or velocyto_dir): arrows on the UMAP, pseudotime, genes switching on / off per cell type"}
+      - {id: 12, name: SC12_communication, critical: false, description: "Cell-cell communication with LIANA (consensus of CellPhoneDB, CellChat-like, NATMI, Connectome, SingleCellSignalR); interaction strengths per sample, groups compared with samples as replicates (moderated t)"}
+      - {id: 13, name: SC13_splicing, critical: false, description: "Splicing per cell type: STARsolo junction counts summed per sample, edgeR diffSpliceDGE (needs SC00)"}
+      - {id: 14, name: SC14_polya_sites, critical: false, description: "Alternative polyadenylation per cell type: poly(A) sites from read 3' ends, site usage per sample, edgeR diffSpliceDGE (needs SC00's BAM; 3' protocols)"}
+      - {id: 15, name: SC15_integration, critical: false, description: "Integration with other omics: bulk RNA-seq deconvolution with this study's cell types (NNLS); MOFA2 across pseudobulk, composition and extra layers"}
+    pre_step: {name: SC00_reads, critical: true, runs_when: "fastq_dir is given (and neither input_dir nor input_rds)", description: "FASTQ to counts with STARsolo (Gene / GeneFull, Velocyto, SJ, tagged BAM); cell calling EmptyDrops_CR"}
     parameters:
       run_name:               {type: string, default: scrna, description: Short label for the run folder name}
       seed:                   {type: integer, default: 42}
@@ -1001,6 +1019,46 @@ modules:
       down_colour:            {type: colour, default: "#0072B2"}
       point_size:             {type: number, default: null}
       keep_objects:           {type: enum, values: [final, all], default: final}
+      fastq_dir:              {type: path, default: null, description: "Raw reads: <sample>_S1_L001_R1_001.fastq.gz / _R2_ (or one folder per sample); SC00 runs STARsolo"}
+      assay:                  {type: enum, values: [cells, nuclei], default: cells, description: "nuclei: count exonic + intronic reads (STARsolo GeneFull)"}
+      chemistry:              {type: enum, values: [auto, 10x_v2, 10x_v3], default: auto}
+      barcode_whitelist:      {type: path, default: auto, description: "auto (10x list, downloaded once) | a file | none"}
+      star_index:             {type: path, default: auto, description: "A STAR index, or auto: built once from genome_fasta + gtf"}
+      genome_fasta:           {type: path, default: null}
+      gtf:                    {type: path, default: null, description: "Gene annotation; also used by SC13 and SC14"}
+      cell_filter:            {type: string, default: EmptyDrops_CR}
+      strand:                 {type: string, default: Forward}
+      keep_bam:               {type: enum, values: [auto, yes, no], default: auto}
+      threads:                {type: integer, default: 8}
+      reads_cache:            {type: path, default: null}
+      star_path:              {type: path, default: null}
+      scrna_python:           {type: path, default: null, description: "Python with scVelo, LIANA, mofapy2 (default $SCRNA_PYTHON, then $COPILOT_HOME/envs/scpy)"}
+      velocity:               {type: enum, values: [auto, "no"], default: auto}
+      velocity_mode:          {type: enum, values: [stochastic, dynamical], default: stochastic}
+      velocyto_dir:           {type: path, default: null}
+      velocity_n_top_genes:   {type: integer, default: 2000}
+      velocity_min_shared_counts: {type: integer, default: 20}
+      communication:          {type: enum, values: [auto, "no"], default: auto}
+      lr_resource:            {type: string, default: auto, description: "LIANA resource name, or a CSV of ligand,receptor pairs"}
+      lr_min_expr_prop:       {type: number, default: 0.1}
+      lr_min_cells:           {type: integer, default: 10}
+      lr_fdr_cutoff:          {type: number, default: 0.05}
+      splicing:               {type: enum, values: [auto, "no"], default: auto}
+      sj_min_reads:           {type: integer, default: 5}
+      splicing_fdr_cutoff:    {type: number, default: 0.05}
+      apa:                    {type: enum, values: [auto, "no"], default: auto}
+      apa_window:             {type: integer, default: 300}
+      apa_min_reads:          {type: integer, default: 20}
+      apa_extend:             {type: integer, default: 1000}
+      apa_fdr_cutoff:         {type: number, default: 0.05}
+      bulk_counts_file:       {type: path, default: null, description: "Bulk RNA-seq counts (genes x samples) to deconvolve with this study's cell types"}
+      bulk_metadata_file:     {type: path, default: null}
+      bulk_condition:         {type: column, default: null}
+      deconv_genes_per_type:  {type: integer, default: 50}
+      mofa:                   {type: enum, values: [auto, "no"], default: auto}
+      mofa_factors:           {type: integer, default: 5}
+      mofa_genes_per_type:    {type: integer, default: 300}
+      extra_layers:           {type: list, default: [], description: "Other omics on the same samples: CSV files, features in rows, one column per sample"}
     outputs:
       SC01_validate_scrna/validation_report.json: Every check with id, status and message
       SC01_validate_scrna/cells_per_sample.csv: Cells per sample before QC
@@ -1022,12 +1080,34 @@ modules:
       SC09_pseudobulk_de/pseudobulk_summary.json: "Per cell type: samples, cells, genes tested, up / down, top genes; cell types not tested and why"
       SC07_cell_types/sc.rds: The final Seurat object (raw counts, normalised data, clusters, UMAP, cell types)
       SC10_scrna_report/methods.md: Methods text
+      SC00_reads/reads_per_sample.csv: "Per sample: reads, valid barcodes, mapped, in genes, saturation, cells, UMIs and genes per cell (v0.11.0)"
+      SC00_reads/reads_summary.json: "Chemistry, whitelist, index, count feature, flags (v0.11.0)"
+      SC11_velocity/velocity_per_gene_and_cell_type.csv: "Mean velocity per gene and cell type (+ switching on, - off), fit, scVelo velocity gene (v0.11.0)"
+      SC11_velocity/cells_velocity.csv.gz: "Every cell: velocity pseudotime, length, confidence (v0.11.0)"
+      SC11_velocity/velocity_summary.json: "Model, unspliced fraction per sample, confidence, flags; or why not run (v0.11.0)"
+      SC12_communication/interactions_differential.csv: "Sender, receiver, ligand, receptor: strength per group, log2FC, p, FDR, consensus rank per group (v0.11.0)"
+      SC12_communication/interactions_per_group.csv.gz: "LIANA consensus results per group (v0.11.0)"
+      SC12_communication/communication_summary.json: "Resource, test, interactions tested and significant (v0.11.0)"
+      SC13_splicing/splicing_genes_all.csv: "Per cell type and gene: FDR (Simes), largest change in percent used, significant (v0.11.0)"
+      SC13_splicing/splicing_junctions_all.csv.gz: "Per junction: logFC, FDR, percent used per group (v0.11.0)"
+      SC14_polya_sites/apa_genes_all.csv: "Per cell type and gene: FDR, proximal site share per group, shorter / longer 3' ends (v0.11.0)"
+      SC14_polya_sites/polya_sites.csv: "Poly(A) sites found from the data (v0.11.0)"
+      SC15_integration/deconvolution_proportions.csv: "Per bulk sample and cell type: mRNA and cell shares (v0.11.0)"
+      SC15_integration/mofa_variance_explained.csv: "Per MOFA factor and layer: % variance explained (v0.11.0)"
+      SC15_integration/mofa_factor_associations.csv: "Per factor: difference between the groups, r, p (v0.11.0)"
+      SC15_integration/integration_summary.json: "What ran, fit quality, factor most related to the groups (v0.11.0)"
     answers:
       "how many cells, QC, doublets": [run_summary.json, SC02_cell_qc/qc_summary.json, SC03_doublets/doublets_per_sample.csv]
       "which cell types / clusters": [SC07_cell_types/cell_type_summary.json, SC07_cell_types/cell_types_per_cluster.csv, SC06_markers/markers_top.csv]
       "do cell-type proportions change": [SC08_composition/composition_summary.json, SC08_composition/composition_test.csv]
       "which genes change in cell type X": [SC09_pseudobulk_de/pseudobulk_summary.json, SC09_pseudobulk_de/pseudobulk_de_all.csv]
       "is gene X changed (single-cell)": [SC09_pseudobulk_de/pseudobulk_de_all.csv]
+      "reads, mapping, cells called": [SC00_reads/reads_per_sample.csv, SC00_reads/reads_summary.json]
+      "RNA velocity, trajectories": [SC11_velocity/velocity_summary.json, SC11_velocity/velocity_per_gene_and_cell_type.csv, SC11_velocity/top_velocity_genes.csv]
+      "which cells talk to which, ligand receptor": [SC12_communication/communication_summary.json, SC12_communication/interactions_differential.csv]
+      "splicing changes per cell type": [SC13_splicing/splicing_summary.json, SC13_splicing/splicing_genes_all.csv]
+      "poly(A) sites, 3' UTR length, APA": [SC14_polya_sites/apa_summary.json, SC14_polya_sites/apa_genes_all.csv]
+      "bulk deconvolution, multi-omics, MOFA": [SC15_integration/integration_summary.json, SC15_integration/deconvolution_proportions.csv, SC15_integration/mofa_variance_explained.csv]
     site:
       attach_to: none                # its own page on the site comes with the website work (single-cell is its own data type)
   later:
