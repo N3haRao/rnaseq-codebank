@@ -63,7 +63,7 @@ s <- read_json_file(file.path(out_dir, "communication_py.json"))
 if (!is.null(s$skipped)) { unlink(file.path(out_dir, "communication_py.json")); skip(s$skipped) }
 if (!isTRUE(params$de_possible)) { s$significant <- NA; s$note <- "Fewer than 2 samples per group: the differential test is not meaningful." }
 write_json_file(c(list(run = TRUE, method = sprintf("LIANA %s rank_aggregate (%s resource), per group and per sample; groups compared with samples as replicates (%s, BH FDR)",
-                                                    s$liana, res, s$test)), s),
+                                                    s$liana, basename(res), s$test)), s),
                 file.path(out_dir, "communication_summary.json"))
 write_step_provenance(run_dir, STEP, started, params_used = params[c("lr_resource", "lr_min_expr_prop", "lr_min_cells", "lr_fdr_cutoff")],
                       outputs = list.files(out_dir))
