@@ -1029,6 +1029,7 @@ modules:
       cell_filter:            {type: string, default: EmptyDrops_CR}
       strand:                 {type: string, default: Forward}
       keep_bam:               {type: enum, values: [auto, yes, no], default: auto}
+      bam_sort_ram_gb:        {type: number, default: 8, description: "Memory for sorting each sample's BAM (SC00)"}
       threads:                {type: integer, default: 8}
       reads_cache:            {type: path, default: null}
       star_path:              {type: path, default: null}
