@@ -112,5 +112,5 @@ Seurat 5, scDblFinder, harmony, SingleR (references from celldex through Experim
 `$COPILOT_HOME/cache/experimenthub`), speckle, DESeq2, apeglm; since v0.11.0 STAR (STARsolo), samtools, edgeR,
 Rsamtools, GenomicAlignments, rtracklayer, nnls, MOFA2, and in a small Python environment scanpy, scVelo, LIANA and
 mofapy2. All open source. Installed by `scrna/install/install_scrna.sh` into `$COPILOT_HOME/envs/scrna` and
-`$COPILOT_HOME/envs/scpy`, not into the site image. The 10x barcode whitelists are downloaded once from
-github.com/10XGenomics/cellranger into `$COPILOT_HOME/cache/scrna_reads`, with the STAR index built there.
+`$COPILOT_HOME/envs/scpy`, not into the site image. The 10x barcode whitelists are downloaded once (the kallisto | bustools
+project's copies on GitHub; barcode counts checked) into `$COPILOT_HOME/cache/scrna_reads`, with the STAR index built there.
