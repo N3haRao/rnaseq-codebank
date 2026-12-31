@@ -16,6 +16,8 @@ organism: auto                # auto (from the gene names: MT- human, mt- mouse)
 input_dir: null               # one entry per sample, named by its sample ID: a 10x folder (matrix.mtx(.gz), features.tsv(.gz),
                               # barcodes.tsv(.gz); also inside filtered_feature_bc_matrix/ or outs/filtered_feature_bc_matrix/)
                               # or a 10x .h5 file (<sample>.h5, or <sample>/filtered_feature_bc_matrix.h5)
+fastq_dir: null               # alternative: raw reads (FASTQ), <sample>_S1_L001_R1_001.fastq.gz and _R2_ (or one folder per
+                              # sample): step SC00 maps and counts them with STARsolo, then SC01 reads its counts
 input_rds: null               # alternative: one .rds with a Seurat object or SingleCellExperiment holding raw counts
 sample_column: sample         # input_rds: the cell-metadata column naming each cell's sample
 metadata_file: null           # sample table, first column = sample IDs; with input_rds it can be left out when the
@@ -88,3 +90,61 @@ point_size: null              # UMAP points; null = chosen from the number of ce
 
 # ---- Disk ------------------------------------------------------------------------------------
 keep_objects: final           # final: keep only the last Seurat object (SC07/sc.rds) | all: one per step
+
+# ---- Raw reads (SC00: only with fastq_dir) ---------------------------------------------------------
+assay: cells                  # cells | nuclei (single-nucleus RNA-seq: counts exonic + intronic reads, STARsolo GeneFull)
+chemistry: auto               # auto (from the R1 length: 26 nt = 10x v2, 28 nt = 10x v3/v3.1) | 10x_v2 | 10x_v3
+barcode_whitelist: auto       # auto (10x's list for the chemistry, downloaded once) | a file | none
+star_index: auto              # a STAR index folder, or auto: built once from genome_fasta + gtf into the cache
+genome_fasta: null            # the genome (same build as the GTF), for building the index
+gtf: null                     # gene annotation (GENCODE / Ensembl GTF); also used by SC13 and SC14
+cell_filter: EmptyDrops_CR    # STARsolo cell calling: EmptyDrops_CR (as Cell Ranger 3+) | "CellRanger2.2 3000 0.99 10" | "TopCells 5000"
+strand: Forward               # Forward for 10x 3' and 5' gene expression (R2 = sense)
+keep_bam: auto                # auto: keep the BAM when poly(A) sites (SC14) will run | yes | no
+threads: 8
+reads_cache: null             # where the STAR index and whitelists are kept (default $COPILOT_HOME/cache/scrna_reads)
+star_path: null               # STAR, if not in the scrna environment or on the PATH
+
+# ---- Python steps (SC11, SC12, SC15 MOFA) ----------------------------------------------------------------
+scrna_python: null            # the scrna Python (scVelo, LIANA, mofapy2); default $SCRNA_PYTHON, then $COPILOT_HOME/envs/scpy
+
+# ---- RNA velocity (SC11: needs spliced / unspliced counts from SC00, or velocyto_dir) --------------------------
+velocity: auto                # auto: when spliced / unspliced counts exist | no
+velocity_mode: stochastic     # stochastic (scVelo default) | dynamical (slower; also gives latent time)
+velocyto_dir: null            # spliced / unspliced counts made elsewhere: one STARsolo Velocyto folder (spliced.mtx, unspliced.mtx,
+                              # ambiguous.mtx, features.tsv, barcodes.tsv) per sample, named by sample ID
+velocity_n_top_genes: 2000
+velocity_min_shared_counts: 20
+
+# ---- Cell-cell communication (SC12) -------------------------------------------------------------------
+communication: auto           # auto | no
+lr_resource: auto             # LIANA resource: auto (human: consensus, mouse: mouseconsensus) | any LIANA resource name |
+                              # a CSV file of your own pairs (columns ligand, receptor; complexes written A_B)
+lr_min_expr_prop: 0.1         # a ligand / receptor counts as expressed in a cell type when this share of its cells has it
+lr_min_cells: 10              # cell types with fewer cells in a sample are left out of that sample
+lr_fdr_cutoff: 0.05
+
+# ---- Splicing per cell type (SC13: needs per-cell junction counts from SC00) ---------------------------------------
+splicing: auto                # auto | no
+sj_min_reads: 5               # a junction is kept with at least this many reads in at least min_samples pseudobulk samples
+splicing_fdr_cutoff: 0.05
+
+# ---- Poly(A) site usage per cell type (SC14: needs the BAM from SC00) ---------------------------------------------
+apa: auto                     # auto | no
+apa_window: 300               # reads within this distance upstream of a site belong to it (3' tag reads lie 50-350 nt upstream)
+apa_min_reads: 20             # a site needs at least this many reads (all cells) to be kept
+apa_extend: 1000              # also look this far past the annotated gene end (unannotated distal sites)
+apa_fdr_cutoff: 0.05
+
+# ---- Integration with other omics (SC15) -------------------------------------------------------------
+bulk_counts_file: null        # bulk RNA-seq counts (genes x samples; first column gene IDs or symbols): cell-type proportions of
+                              # each bulk sample, estimated with this study's cell types as the reference (NNLS)
+bulk_metadata_file: null      # bulk sample table (first column = bulk sample IDs) with a condition column: proportions compared
+bulk_condition: null          # column of bulk_metadata_file with the groups (default: condition)
+deconv_genes_per_type: 50     # marker genes per cell type in the signature
+mofa: auto                    # auto: MOFA2 across the study's sample-level layers when there are >= 6 samples | no
+mofa_factors: 5
+mofa_genes_per_type: 300      # most variable pseudobulk genes per cell type in each layer
+extra_layers: []              # other omics measured on the same samples: CSV files, features in rows, one column per sample
+                              # (named as in the sample table), first column = feature names. E.g. lipids, metabolites, proteins.
+
