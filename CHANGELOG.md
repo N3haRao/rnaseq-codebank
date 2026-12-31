@@ -9,7 +9,7 @@ other omics. Steps 1-10 are unchanged.
 - **SC00 raw reads** (only with `fastq_dir`): STARsolo with Cell Ranger 4+ settings (whitelist correction, UMI
   collapsing, EmptyDrops cell calling); counts genes (cells) or genes with introns (`assay: nuclei`), spliced /
   unspliced reads, per-cell junction reads, and keeps a tagged BAM. Chemistry from the R1 length; 10x whitelist
-  downloaded once; STAR index built once from `genome_fasta` + `gtf`. Flags low valid-barcode / mapping / in-gene rates.
+  downloaded once (the kallisto | bustools copies; barcode count checked); STAR index built once from `genome_fasta` + `gtf`. Flags low valid-barcode / mapping / in-gene rates.
 - **SC11 RNA velocity**: scVelo on the study's own embedding and UMAP (stream plots, pseudotime, velocity per gene and
   cell type, driver genes). Patches two scVelo 0.3 incompatibilities with current numpy / scipy at run time.
 - **SC12 cell-cell communication**: LIANA consensus per group; per-sample interaction strengths (counts per 10,000,
