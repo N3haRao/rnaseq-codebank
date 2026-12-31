@@ -101,6 +101,7 @@ gtf: null                     # gene annotation (GENCODE / Ensembl GTF); also us
 cell_filter: EmptyDrops_CR    # STARsolo cell calling: EmptyDrops_CR (as Cell Ranger 3+) | "CellRanger2.2 3000 0.99 10" | "TopCells 5000"
 strand: Forward               # Forward for 10x 3' and 5' gene expression (R2 = sense)
 keep_bam: auto                # auto: keep the BAM when poly(A) sites (SC14) will run | yes | no
+bam_sort_ram_gb: 8            # memory for sorting each sample's BAM
 threads: 8
 reads_cache: null             # where the STAR index and whitelists are kept (default $COPILOT_HOME/cache/scrna_reads)
 star_path: null               # STAR, if not in the scrna environment or on the PATH
