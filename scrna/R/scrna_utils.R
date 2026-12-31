@@ -16,10 +16,17 @@ SCRNA_STEPS <- list(
   list(name = "SC07_cell_types",          critical = TRUE),
   list(name = "SC08_composition",         critical = FALSE),
   list(name = "SC09_pseudobulk_de",       critical = FALSE),
-  list(name = "SC10_scrna_report",        critical = FALSE)
+  list(name = "SC10_scrna_report",        critical = FALSE),
+  list(name = "SC11_velocity",            critical = FALSE),
+  list(name = "SC12_communication",       critical = FALSE),
+  list(name = "SC13_splicing",            critical = FALSE),
+  list(name = "SC14_polya_sites",         critical = FALSE),
+  list(name = "SC15_integration",         critical = FALSE)
 )
+# Runs before SC01 when the run starts from FASTQ files (fastq_dir): not numbered, so --steps keeps its meaning.
+SCRNA_READS_STEP <- list(name = "SC00_reads", critical = TRUE)
 
-SCRNA_LIST_PARAMS <- c("exclude_samples", "covariates")
+SCRNA_LIST_PARAMS <- c("exclude_samples", "covariates", "extra_layers")
 
 # celldex references, as stored on Bioconductor's ExperimentHub (celldex 1.0.0 files). They are read with
 # ExperimentHub directly: the celldex package itself is not needed.
@@ -164,4 +171,53 @@ many_colours <- function(n) {
 umap_point_size <- function(n, params) {
   if (!is.null(params$point_size)) return(as.numeric(params$point_size))
   if (n > 50000) 0.1 else if (n > 10000) 0.25 else if (n > 2000) 0.5 else 1
+}
+
+# ---- Tools outside R ------------------------------------------------------------------------------
+# A program: the path given, else next to this R (the scrna environment holds STAR and samtools), else the PATH.
+find_tool <- function(name, given = NULL) {
+  if (!is.null(given) && nzchar(given) && file.exists(given)) return(normalizePath(given))
+  here <- file.path(R.home(), "..", "..", "bin", name)      # <env>/lib/R -> <env>/bin
+  if (file.exists(here)) return(normalizePath(here))
+  p <- Sys.which(name)
+  if (nzchar(p)) unname(p) else NULL
+}
+
+# The Python of the single-cell Python environment (scVelo, LIANA, mofapy2): scrna_python, $SCRNA_PYTHON,
+# $COPILOT_HOME/envs/scpy (scrna/install/install_scrna.sh makes it). NULL when there is none.
+scrna_python <- function(params) {
+  home <- Sys.getenv("COPILOT_HOME")
+  for (p in c(params$scrna_python, Sys.getenv("SCRNA_PYTHON"), if (nzchar(home)) file.path(home, "envs", "scpy", "bin", "python"))) {
+    if (!is.null(p) && nzchar(p) && file.exists(p)) return(normalizePath(p))
+  }
+  NULL
+}
+
+digest_of <- function(x) {
+  f <- tempfile(); on.exit(unlink(f)); writeLines(as.character(x), f); unname(tools::md5sum(f))
+}
+
+# Run a script of scrna/py/ with the scrna Python; stops the step with the script's last lines if it fails.
+run_python_script <- function(python, script, args, log_file) {
+  code <- system2(python, c(shQuote(file.path(SCRNA_ROOT, "py", script)), args), stdout = log_file, stderr = log_file,
+                  env = c("MPLBACKEND=Agg", "PYTHONNOUSERSITE=1", "NUMBA_CACHE_DIR=/tmp/numba_cache"))
+  lines <- if (file.exists(log_file)) readLines(log_file, warn = FALSE) else character(0)
+  cat(paste0("    py| ", tail(lines, 40), "\n"), sep = "")
+  if (code != 0) fail(script, " failed (exit ", code, "):\n", paste(tail(lines, 12), collapse = "\n"))
+  invisible(lines)
+}
+
+# Cells of the final object as a table for the Python steps: cell, sample, barcode, group, cell type, UMAP, embedding.
+export_cells_table <- function(obj, params, path) {
+  md <- obj[[]]
+  um <- Seurat::Embeddings(obj, "umap")
+  red <- if ("harmony" %in% Seurat::Reductions(obj)) "harmony" else "pca"
+  emb <- Seurat::Embeddings(obj, red)[, seq_len(min(30, ncol(Seurat::Embeddings(obj, red)))), drop = FALSE]
+  colnames(emb) <- sprintf("emb_%d", seq_len(ncol(emb)))
+  bc <- substring(colnames(obj), nchar(as.character(md$sample)) + 2)
+  df <- data.frame(cell = colnames(obj), sample = md$sample, barcode = sub("-1$", "", bc), group = md[[params$condition]],
+                   cell_type = md$cell_type, umap_1 = um[, 1], umap_2 = um[, 2], emb, check.names = FALSE, stringsAsFactors = FALSE)
+  for (cv in params$covariates) if (cv %in% names(md)) df[[cv]] <- md[[cv]]
+  data.table::fwrite(df, path)
+  invisible(df)
 }
